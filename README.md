@@ -46,7 +46,7 @@ CADCraft e SolidCraft conferem o SHA-256 publicado. O guia completo, por sistema
 Com o repositório no GitHub (troque pelo endereço real):
 
 ```
-/plugin marketplace add SEU_USUARIO/SEU_REPOSITORIO
+/plugin marketplace add gabrielo582/apto-3d
 /plugin install apto-3d@apto-3d
 ```
 
