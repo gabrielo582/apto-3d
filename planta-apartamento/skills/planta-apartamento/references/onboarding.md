@@ -1,0 +1,61 @@
+# Onboarding: conhecer o imóvel antes de desenhar
+
+Esta é a primeira etapa de qualquer projeto novo. Ela junta a planta e os detalhes da pessoa numa ficha
+(`ficha.json`). Sem ficha completa, não se desenha nem se orça.
+
+## 1. Criar a pasta e a ficha
+
+```
+python scripts/onboarding.py --novo <pasta_do_projeto>
+```
+
+Cria `<pasta_do_projeto>/ficha.json` em branco, com os campos explicados abaixo. Não sobrescreve uma ficha
+que já existe.
+
+## 2. Conversar com a pessoa, nesta ordem
+
+Pergunte em blocos curtos, não tudo de uma vez. Anote o que ela responder direto na ficha.
+
+**a) A planta.** Peça a foto, o PDF ou o croqui. Diga o que ela aceita:
+- planta com cotas (metragens escritas): serve para medir;
+- planta sem cotas: só dá proporção. Peça **uma medida conhecida** (a porta de entrada, a largura de um cômodo)
+  para usar como escala, e diga que o restante é estimado até medirem;
+- só medidas à mão (trena): o melhor caso. Peça cômodo a cômodo, de parede a parede por dentro.
+
+Grave em `planta.arquivo` o nome do arquivo que ela enviou e em `planta.origem` o tipo (`cotas`, `proporcao`,
+`trena`). Se for uma planta que você só viu na conversa, grave o que ela disse, sem completar.
+
+**b) O imóvel.** Tipo (apartamento, casa, sobrado), cidade e estado (para preço e clima), pé-direito, altura
+da porta, número de pavimentos. Se tiver mais de um pavimento, avise que a skill ainda desenha um pavimento só:
+combine se ela quer só o térreo ou se prefere esperar.
+
+**c) Os cômodos.** Para cada um: nome, largura e comprimento por dentro, tipo de piso, portas e janelas (medida
+e lado). Cômodo em L vira dois registros. Se ela não souber, registre `null` e não invente.
+
+**d) O que já existe e o que vai entrar.**
+- `o_que_construtora_entrega`: piso, revestimento, louças, metais, pontos elétricos, box. Isso tira itens do
+  orçamento.
+- `moveis_que_ja_tem`: com medidas quando souber. Estes não entram na compra.
+- `moveis_desejados` e `eletrodomesticos_desejados`: o que ela quer comprar. Lembre que o orçamento sai da
+  planta: um item que não está na planta só entra se ela pedir.
+
+**e) Preferências.** Estilo (cores, madeira, industrial, claro ou escuro), orçamento máximo se ela tiver um,
+prazo, e se quer o link público para ver de fora de casa (com o orçamento visível ou não).
+
+## 3. Conferir a ficha
+
+```
+python scripts/onboarding.py --checar <pasta_do_projeto>/ficha.json
+```
+
+Mostra o que falta. Pelo menos estes campos são obrigatórios para desenhar: `planta.origem`, `imovel.tipo`,
+`imovel.pe_direito`, `comodos` (com nome e medidas de cada um). O resto é opcional, mas sem
+`o_que_construtora_entrega` o orçamento vai superestimar.
+
+Mostre à pessoa o resumo que a ficha gerou (cômodos, área somada, o que a construtora entrega, o que ela já
+tem) e peça o sim antes de desenhar. Essa é a única confirmação obrigatória da etapa.
+
+## 4. Passar para o desenho
+
+Com a ficha aprovada, escreva o `apartamento.py` a partir dela (ver `references/descricao.md`), com os
+cômodos e as medidas da ficha. Só depois siga para as etapas 1 a 4 da skill.

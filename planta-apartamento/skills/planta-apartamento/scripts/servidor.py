@@ -1,0 +1,295 @@
+"""O servidor do projeto, um só para tudo: a galeria de fotos em /, o pacote em /projeto.zip e a visita 3D em /visao-3d/.
+Uso: python servidor.py [pasta_saida | modelo.sc | modelo.glb] [--galeria PASTA] [--modelo ARQUIVO]
+                        [--porta N] [--sem-navegador] [--publico]
+Com a pasta_saida ele acha sozinho a galeria (pasta_saida/publicar) e o modelo (pasta_saida/projeto.sc).
+Escuta só em 127.0.0.1. Neste computador a página 3D aceita abrir outros arquivos.
+--publico (para usar atrás de um túnel, ver publicar.py) é SOMENTE LEITURA: ninguém envia arquivo.
+Ctrl+C encerra."""
+import atexit, gzip, hashlib, io, json, os, secrets, shutil, signal, sys, tempfile, threading, webbrowser, zipfile
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from ferramentas import MCP, achar
+
+ASSETS = Path(__file__).resolve().parent.parent / "assets"
+TELA = ASSETS / "visualizador"
+PORTA = 8765
+LIMITE = 300 * 1024 * 1024
+TIPOS = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+         ".json": "application/json", ".jpg": "image/jpeg", ".glb": "model/gltf-binary"}
+TOKEN = secrets.token_urlsafe(24)
+TEMP = Path(tempfile.mkdtemp(prefix="visita-"))
+atexit.register(shutil.rmtree, TEMP, True)
+
+MODELOS = {}            # id -> (caminho do .glb, nome, cômodos)
+CACHE = {}              # sha256 do .sc -> id
+TRAVA = threading.Lock()
+COMPRIMIDOS = {}        # (caminho, data) -> bytes em gzip
+
+# tudo que pode ser pedido por GET é conhecido de antemão: nada do pedido vira caminho de arquivo
+FIXOS = {a.relative_to(TELA).as_posix(): a for a in TELA.rglob("*.js")}
+FIXOS.update({"texturas/" + a.name: a for a in (ASSETS / "texturas").glob("*.jpg")})
+FIXOS["materiais.json"] = ASSETS / "materiais.json"
+
+BOTAO_3D = ('<a href="visao-3d/" style="display:block;margin:14px 0;padding:14px;border-radius:8px;'
+            'background:#2f6fb0;color:#fff;font:600 16px system-ui;text-align:center;text-decoration:none">'
+            'Visão 3D: andar dentro do imóvel</a>')
+
+
+def comodos_de(dados):
+    """aceita o projeto.json: devolve [{nome, r}] ou []"""
+    try:
+        return [{"nome": str(c["nome"]), "r": [float(v) for v in c["r"]]} for c in json.loads(dados)["comodos"]]
+    except (ValueError, KeyError, TypeError):
+        return []
+
+
+def sc_para_glb(origem, destino):
+    """o SolidCraft não grava GLB com textura de imagem: tira a configuração de render só na memória e exporta"""
+    m = MCP("solidcraft", "--headless", "--allow-path", str(TEMP))
+    try:
+        def um(comando, **params):
+            t = m.tool("batch", commands=[{"command": comando, "params": params}], verbose=False, rollback=False)
+            return json.JSONDecoder().raw_decode(t)[0]["results"][0]
+        um("open", path=str(origem))
+        for s in um("render.settings.get").get("setups", []):
+            revisao = um("render.library.targets")["revision"]
+            um("render.shot.remove", name=s if isinstance(s, str) else s["name"], expected_revision=revisao)
+        um("file.export", path=str(destino), format="glb")
+    finally:
+        m.fechar()
+    if not destino.is_file():
+        raise RuntimeError("o SolidCraft não gerou o arquivo 3D")
+
+
+def registrar(dados, nome, comodos=()):
+    """bytes de um .sc ou .glb -> id de um modelo pronto para a página"""
+    chave = hashlib.sha256(dados).hexdigest()
+    with TRAVA:
+        if chave not in CACHE:
+            ident = secrets.token_hex(8)
+            glb = TEMP / f"{ident}.glb"
+            if dados[:4] == b"glTF":
+                glb.write_bytes(dados)
+            else:
+                try:
+                    valido = "document.json" in zipfile.ZipFile(io.BytesIO(dados)).namelist()
+                except zipfile.BadZipFile:
+                    valido = False
+                if not valido:
+                    raise ValueError("isto não é um arquivo .sc do SolidCraft nem um .glb")
+                if not achar("solidcraft"):
+                    raise ValueError("SolidCraft não encontrado neste computador (veja references/instalacao.md)")
+                origem = TEMP / f"{ident}.sc"
+                origem.write_bytes(dados)
+                try:
+                    sc_para_glb(origem, glb)
+                finally:
+                    origem.unlink(missing_ok=True)
+            CACHE[chave] = ident
+            MODELOS[ident] = (glb, nome, list(comodos))
+        ident = CACHE[chave]
+        if comodos:
+            MODELOS[ident] = (MODELOS[ident][0], nome, list(comodos))
+    return ident
+
+
+class Pedido(BaseHTTPRequestHandler):
+    server_version = "galeria"
+    sys_version = ""
+    timeout = 300
+    publico = False
+    galeria = None          # pasta com galeria.html e projeto.zip
+    inicial = None          # id do modelo que abre sozinho
+
+    def log_message(self, *a):
+        pass
+
+    def cabecalho(self, status, tipo, tamanho, extra=()):
+        self.send_response(status)
+        self.send_header("Content-Type", tipo)
+        self.send_header("Content-Length", str(tamanho))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Robots-Tag", "noindex, nofollow")
+        self.send_header("X-Frame-Options", "SAMEORIGIN")   # a aba 3D mostra /visao-3d/ num quadro
+        self.send_header("Cache-Control", "no-cache")
+        for nome, valor in extra:
+            self.send_header(nome, valor)
+        self.end_headers()
+
+    def enviar(self, status, tipo, corpo, chave=None):
+        extra = []
+        if chave and len(corpo) > 2000 and "gzip" in self.headers.get("Accept-Encoding", ""):
+            if chave not in COMPRIMIDOS:            # o modelo 3D encolhe umas cinco vezes: importa pelo celular
+                COMPRIMIDOS[chave] = gzip.compress(corpo, 5)
+            corpo, extra = COMPRIMIDOS[chave], [("Content-Encoding", "gzip"), ("Vary", "Accept-Encoding")]
+        self.cabecalho(status, tipo, len(corpo), extra)
+        if self.command != "HEAD":
+            self.wfile.write(corpo)
+
+    def arquivo(self, arq, tipo=None):
+        self.enviar(200, tipo or TIPOS[arq.suffix], arq.read_bytes(), (str(arq), arq.stat().st_mtime_ns))
+
+    def em_json(self, status, dados):
+        self.enviar(status, TIPOS[".json"], json.dumps(dados).encode())
+
+    def nada(self, status=404):
+        self.enviar(status, "text/plain", b"Nao encontrado" if status == 404 else b"Acesso recusado")
+
+    def ir(self, destino):
+        self.cabecalho(302, "text/plain", 0, [("Location", destino)])
+
+    def permitido(self):
+        """no modo local recusa nomes de fora (DNS rebinding, túnel ligado por engano)"""
+        porta = self.server.server_address[1]
+        if self.publico or self.headers.get("Host") in (f"127.0.0.1:{porta}", f"localhost:{porta}"):
+            return True
+        self.nada(403)
+        return False
+
+    def resumo(self, ident):
+        dados = {"envio": not self.publico, "galeria": bool(self.galeria)}
+        if ident:
+            _, nome, comodos = MODELOS[ident]
+            dados.update(id=ident, nome=nome, comodos=comodos)
+        return dados
+
+    def do_GET(self):
+        if not self.permitido():
+            return
+        caminho = self.path.split("?", 1)[0]
+        tem_3d = bool(self.inicial) or not self.publico
+        if caminho in ("/", "/index.html"):
+            if not self.galeria:
+                return self.ir("/visao-3d/")
+            arq = self.galeria / "galeria.html"
+            pagina = arq.read_bytes()
+            if b'data-3d="nao"' in pagina:              # página padrão: a aba 3D já existe
+                if tem_3d:
+                    pagina = pagina.replace(b'data-3d="nao"', b'data-3d="sim"', 1)
+            elif tem_3d:                                # página antiga ou feita à mão: só o botão
+                marca = b"</header>" if b"</header>" in pagina else b"<h2"
+                pagina = pagina.replace(marca, BOTAO_3D.encode() + marca, 1)
+            self.enviar(200, TIPOS[".html"], pagina, (str(arq), arq.stat().st_mtime_ns, tem_3d))
+        elif caminho == "/projeto.zip" and self.galeria and (self.galeria / "projeto.zip").is_file():
+            zipado = self.galeria / "projeto.zip"
+            with zipado.open("rb") as f:
+                self.cabecalho(200, "application/zip", zipado.stat().st_size,
+                               [("Content-Disposition", 'attachment; filename="projeto.zip"')])
+                if self.command != "HEAD":
+                    shutil.copyfileobj(f, self.wfile, 1 << 20)
+        elif caminho == "/visao-3d" and tem_3d:
+            self.ir("/visao-3d/")
+        elif caminho.startswith("/visao-3d/") and tem_3d:
+            self.visao(caminho[len("/visao-3d/"):])
+        else:
+            self.nada()
+
+    do_HEAD = do_GET
+
+    def visao(self, resto):
+        if resto in ("", "index.html"):
+            pagina = (TELA / "index.html").read_text(encoding="utf-8")
+            pagina = pagina.replace("__TOKEN__", "" if self.publico else TOKEN)
+            self.enviar(200, TIPOS[".html"], pagina.encode("utf-8"))
+        elif resto == "inicial":
+            self.em_json(200, self.resumo(self.inicial))
+        elif resto in FIXOS:
+            self.arquivo(FIXOS[resto])
+        elif resto.startswith("modelo/") and resto.endswith(".glb") and resto[7:-4] in MODELOS \
+                and (not self.publico or resto[7:-4] == self.inicial):
+            self.arquivo(MODELOS[resto[7:-4]][0])
+        else:
+            self.nada()
+
+    def do_POST(self):
+        if not self.permitido():
+            return
+        if self.publico or self.path != "/visao-3d/converter" \
+                or not secrets.compare_digest(self.headers.get("X-Token", ""), TOKEN):
+            return self.nada(403)
+        try:
+            tamanho = int(self.headers.get("Content-Length", ""))
+        except ValueError:
+            tamanho = -1
+        if not 0 < tamanho <= LIMITE:
+            return self.em_json(413, {"erro": "arquivo vazio ou grande demais"})
+        dados = self.rfile.read(tamanho)
+        try:
+            self.em_json(200, self.resumo(registrar(dados, "modelo")))
+        except ValueError as e:
+            self.em_json(400, {"erro": str(e)})
+        except (Exception, SystemExit) as e:
+            print("falha na conversão:", e, flush=True)
+            self.em_json(500, {"erro": f"não consegui converter: {str(e)[:300]}"})
+
+
+class Servidor(ThreadingHTTPServer):
+    request_queue_size = 128        # o padrao (5) recusa conexoes quando chegam varias de uma vez
+    # no Windows, True deixaria dois servidores na mesma porta; no Linux e no macOS só permite religar em seguida
+    allow_reuse_address = os.name != "nt"
+    daemon_threads = True
+
+
+def opcao(args, nome):
+    if nome not in args:
+        return None
+    i = args.index(nome)
+    valor = args[i + 1]
+    del args[i:i + 2]
+    return valor
+
+
+def main():
+    signal.signal(signal.SIGTERM, lambda *a: sys.exit(0))      # apaga os temporários também quando é encerrado
+    args = sys.argv[1:]
+    publico, sem_navegador = "--publico" in args, "--sem-navegador" in args
+    args = [a for a in args if a not in ("--publico", "--sem-navegador")]
+    porta, galeria, modelo = opcao(args, "--porta"), opcao(args, "--galeria"), opcao(args, "--modelo")
+    projeto = None
+    if args:
+        alvo = Path(args[0]).resolve()
+        if alvo.is_dir():
+            if not galeria and (alvo / "publicar" / "galeria.html").is_file():
+                galeria = alvo / "publicar"
+            if not modelo and (alvo / "projeto.sc").is_file():
+                modelo = alvo / "projeto.sc"
+        else:
+            modelo = modelo or alvo
+    if galeria:
+        galeria = Path(galeria).resolve()
+        if not (galeria / "galeria.html").is_file():
+            raise SystemExit(f"não há galeria.html em {galeria} (rode galeria.py antes)")
+        Pedido.galeria = galeria
+    if modelo:
+        modelo = Path(modelo).resolve()
+        projeto = modelo.parent / "projeto.json"
+        print("preparando", modelo.name, "...", flush=True)
+        try:
+            Pedido.inicial = registrar(modelo.read_bytes(), modelo.name,
+                                       comodos_de(projeto.read_bytes()) if projeto.is_file() else [])
+        except (OSError, ValueError, RuntimeError) as e:
+            raise SystemExit(f"não consegui abrir {modelo.name}: {e}")
+    Pedido.publico = publico
+    if publico and not (Pedido.galeria or Pedido.inicial):
+        raise SystemExit("para publicar é preciso uma galeria ou um modelo")
+    try:
+        servidor = Servidor(("127.0.0.1", int(porta or PORTA)), Pedido)
+    except OSError:
+        if porta or publico:
+            raise SystemExit(f"a porta {porta or PORTA} está ocupada (outro servidor ligado?)")
+        servidor = Servidor(("127.0.0.1", 0), Pedido)
+    url = f"http://127.0.0.1:{servidor.server_address[1]}/"
+    print(f"Servidor em {url}   visão 3D em {url}visao-3d/   (Ctrl+C para encerrar)", flush=True)
+    threading.Thread(target=servidor.serve_forever, daemon=True).start()
+    if not (sem_navegador or publico):
+        webbrowser.open(url)
+    try:
+        while True:
+            threading.Event().wait(1)
+    except KeyboardInterrupt:
+        print("encerrado")
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    main()

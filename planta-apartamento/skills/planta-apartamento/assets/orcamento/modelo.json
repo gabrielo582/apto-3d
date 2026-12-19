@@ -1,0 +1,9 @@
+{
+  "projeto": "Meu imóvel",
+  "itens": [
+    {"categoria": "servicos", "nome": "Exemplo de serviço (troque pelo do seu imóvel)", "quantidade": 1, "unidade": "serviço",
+     "obs": "preencha 'estimativa' com min, max e fonte"},
+    {"categoria": "materiais", "nome": "Exemplo de material (troque pelo do seu imóvel)", "quantidade": 1, "unidade": "m²",
+     "cotacoes": []}
+  ]
+}

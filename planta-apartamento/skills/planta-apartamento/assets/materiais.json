@@ -1,0 +1,12 @@
+{
+  "_comentario": "cor da peça -> [imagem em assets/texturas, mm de uma repetição, veio ('v' = veio de madeira na vertical)]",
+  "#92908c": ["cimento_parede.jpg", 2400, ""], "#b4b0a8": ["porcelanato.jpg", 1600, ""],
+  "#a87c52": ["WoodFloor051.jpg", 1800, ""], "#9d5541": ["Bricks059.jpg", 1500, ""],
+  "#8a5a36": ["madeira_castanho.jpg", 900, "v"], "#a6794e": ["Wood049.jpg", 900, "v"],
+  "#c3a07a": ["Wood049.jpg", 900, "v"], "#80593a": ["Wood051.jpg", 900, "v"],
+  "#4a4d52": ["estofado.jpg", 500, ""], "#565a60": ["estofado.jpg", 500, ""],
+  "#d8d0c2": ["linho.jpg", 350, ""], "#eeece6": ["Fabric062.jpg", 350, ""],
+  "#b0a595": ["tapete.jpg", 220, ""], "#c9962e": ["mostarda.jpg", 350, ""],
+  "#77767a": ["granito_cinza.jpg", 700, ""], "#3c3e42": ["Rubber004.jpg", 700, ""],
+  "#f0f1ee": ["Tiles107.jpg", 900, ""]
+}

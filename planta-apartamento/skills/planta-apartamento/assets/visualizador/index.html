@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="token" content="__TOKEN__">
+<title>Visita virtual</title>
+<link rel="icon" href="data:,">
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { font: 14px system-ui, "Segoe UI", sans-serif; background: #1c1e21; color: #eee; overflow: hidden; }
+  canvas#cena { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; touch-action: none; outline: none; }
+  .painel { position: fixed; background: rgba(24, 26, 30, .86); border: 1px solid #3a3e45; border-radius: 10px; padding: 8px; }
+  #topo { top: 10px; left: 10px; right: 10px; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+  button, .botao { font: inherit; color: #eee; background: #33373e; border: 1px solid #4a4f58; border-radius: 6px; padding: 5px 11px; cursor: pointer; }
+  button:hover, .botao:hover { background: #41464f; }
+  button.ativo { background: #2f6fb0; border-color: #4a8fd4; }
+  label { display: inline-flex; gap: 5px; align-items: center; white-space: nowrap; }
+  input[type=range] { width: 110px; }
+  #comodos { left: 10px; bottom: 10px; display: flex; flex-wrap: wrap; gap: 6px; max-width: calc(100vw - 260px); }
+  #mapa { right: 10px; bottom: 10px; cursor: crosshair; padding: 6px; }
+  #mapa canvas { display: block; }
+  #ajuda { right: 10px; top: 66px; max-width: 290px; line-height: 1.6; color: #c9ccd1; }
+  #inicio { position: fixed; inset: 0; display: grid; place-items: center; text-align: center; padding: 20px; background: #1c1e21; }
+  #inicio.sobre { background: rgba(28, 30, 33, .75); }
+  #inicio h1 { font-size: 24px; margin-bottom: 8px; }
+  #inicio p { color: #b9bdc3; margin-bottom: 16px; max-width: 460px; }
+  #aviso { min-height: 20px; margin-top: 14px; color: #ffcf7a; }
+  a.botao { text-decoration: none; display: inline-block; }
+  #toque { position: fixed; left: 10px; bottom: 62px; display: grid; grid-template-columns: repeat(3, 56px); grid-auto-rows: 56px; gap: 6px; }
+  #toque button { font-size: 20px; background: rgba(51, 55, 62, .8); touch-action: none; user-select: none; -webkit-user-select: none; }
+  #toque button:nth-child(1) { grid-area: 1 / 2; }
+  #toque button:nth-child(2) { grid-area: 2 / 1; }
+  #toque button:nth-child(3) { grid-area: 2 / 2; }
+  #toque button:nth-child(4) { grid-area: 2 / 3; }
+  @media (max-width: 700px) {
+    #topo .extra, #topo input[type=range] + span { display: none; }
+    input[type=range] { width: 80px; }
+    #mapa canvas { max-width: 100px; max-height: 130px; }
+    #comodos { max-width: calc(100vw - 140px); flex-wrap: nowrap; overflow-x: auto; }
+    #comodos button { white-space: nowrap; }
+    #toque { bottom: 72px; }
+  }
+  [hidden] { display: none !important; }
+  .embutido .fotos { display: none !important; }
+</style>
+<script>if (window.top !== window) document.documentElement.classList.add('embutido');</script>
+<script type="importmap">
+{"imports": {"three": "./vendor/three.module.js", "three/addons/": "./vendor/addons/"}}
+</script>
+</head>
+<body>
+<canvas id="cena" tabindex="0"></canvas>
+
+<div id="topo" class="painel" hidden>
+  <a class="botao fotos" href="../" hidden>← Fotos</a>
+  <button id="m-visita" class="ativo">Visita</button>
+  <button id="m-geral">Visão geral</button>
+  <label class="so-visita">Altura <input id="altura" type="range" min="0.5" max="2.3" step="0.05" value="1.6"><span id="altura-v">1,60 m</span></label>
+  <label class="so-visita extra">Campo de visão <input id="fov" type="range" min="45" max="100" value="75"></label>
+  <label class="so-visita extra"><input id="colisao" type="checkbox" checked> Colisão</label>
+  <label class="so-geral" hidden>Cortar paredes <input id="corte" type="range" min="0.4" max="3" step="0.05" value="3"><span id="corte-v">inteiras</span></label>
+  <label><input id="leve" type="checkbox"> Modo leve</label>
+  <button id="b-ajuda">Ajuda</button>
+  <label class="botao envio" hidden>Abrir outro<input class="arquivo" type="file" accept=".sc,.glb,.json" multiple hidden></label>
+</div>
+
+<div id="ajuda" class="painel" hidden>
+  <b>Visita</b><br>
+  W S ou ↑ ↓: andar<br>
+  A D: andar de lado<br>
+  ← → ou arrastar o mouse: olhar<br>
+  Shift: andar mais rápido<br>
+  Q E ou roda do mouse: descer e subir o olhar<br>
+  Portas abrem quando você chega perto.<br>
+  <b>Visão geral</b><br>
+  Arrastar gira, roda aproxima, botão direito move.
+</div>
+
+<div id="comodos" class="painel" hidden></div>
+<div id="toque" hidden>
+  <button data-tecla="KeyW" aria-label="Andar para a frente">▲</button>
+  <button data-tecla="ArrowLeft" aria-label="Virar à esquerda">◀</button>
+  <button data-tecla="KeyS" aria-label="Andar para trás">▼</button>
+  <button data-tecla="ArrowRight" aria-label="Virar à direita">▶</button>
+</div>
+<div id="mapa" class="painel" hidden><canvas width="200" height="200"></canvas></div>
+
+<div id="inicio">
+  <div>
+    <h1>Visita virtual</h1>
+    <p class="envio" hidden>Escolha o arquivo do SolidCraft (<b>.sc</b>) ou um <b>.glb</b>, ou arraste para esta janela.
+       Se quiser os botões de cômodo, selecione junto o <b>projeto.json</b>.</p>
+    <label class="botao envio" hidden>Escolher arquivo<input class="arquivo" type="file" accept=".sc,.glb,.json" multiple hidden></label>
+    <div id="aviso">Carregando...</div>
+    <p><a class="botao fotos" href="../" hidden>← Fotos</a></p>
+  </div>
+</div>
+
+<script type="module" src="./visita.js"></script>
+</body>
+</html>

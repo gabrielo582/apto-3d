@@ -1,0 +1,13 @@
+{
+  "name": "apto-3d",
+  "owner": {
+    "name": "apto-3d"
+  },
+  "plugins": [
+    {
+      "name": "apto-3d",
+      "source": "./planta-apartamento",
+      "description": "Apto 3D: planta mobiliada, planta com medidas, modelo 3D com visita virtual e orçamento de reforma e mobília (CADCraft + SolidCraft)"
+    }
+  ]
+}
