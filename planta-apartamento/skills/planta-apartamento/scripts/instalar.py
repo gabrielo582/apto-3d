@@ -1,14 +1,17 @@
-"""Confere e instala os programas externos que a skill usa: CADCraft, SolidCraft e cloudflared.
-Windows, Linux e macOS. Primeiro verifica o que já está instalado; só baixa o que falta, e só com --baixar.
-Não pede administrador nem senha: tudo vai para ~/ArtCraft (ou --destino).
-  python instalar.py                              confere e mostra o que falta
-  python instalar.py --simular                    mostra o que seria baixado (arquivo, origem, tamanho)
-  python instalar.py --baixar                     instala o que falta
-  python instalar.py --baixar --so cloudflared    instala só um item (cadcraft, solidcraft ou cloudflared)
-  python instalar.py --destino PASTA              outra pasta (padrão: ~/ArtCraft)"""
+"""Confere, instala e registra os programas externos que a skill usa: CADCraft, SolidCraft, cloudflared e outros.
+Windows, Linux e macOS. Primeiro procura o que já está instalado (ambiente, configuração, PATH, pastas usuais) e usa
+isso; só baixa o que falta, e só com --baixar. Não pede administrador nem senha.
+  python instalar.py                                  confere e mostra o que está instalado e o que falta
+  python instalar.py --definir cadcraft "CAMINHO"     informa onde já está instalado (fica salvo no config)
+  python instalar.py --outro NOME EXECUTAVEL          cadastra outro programa que a skill deve achar e usar
+  python instalar.py --pasta PASTA                    pasta padrão para as próximas instalações (fica salva)
+  python instalar.py --simular                        mostra o que seria baixado (arquivo, origem, tamanho)
+  python instalar.py --baixar [--so NOME]             instala o que falta (só depois de a pessoa autorizar)
+  python instalar.py --destino PASTA                  pasta só desta vez"""
 import argparse, hashlib, json, re, subprocess, sys, tarfile, urllib.request, zipfile
 from pathlib import Path
-from ferramentas import ARQ, CONFIG, NOMES, SISTEMA, achar, achar_cloudflared, eh_programa
+from ferramentas import (ARQ, NOMES, PROGRAMAS, SISTEMA, cadastrar_outro, definir, detectar, eh_programa,
+                         gravar_config, ler_config, pasta_instalacao, registro, salvar, versao_de)
 
 # arquivo oficial de cada programa em cada sistema; {a} = arquitetura
 PACOTES = {
@@ -30,7 +33,10 @@ CLOUDFLARED_ARQ = {
 CLOUDFLARED_MANUAL = {"windows": "winget install -e --id Cloudflare.cloudflared",
                       "macos": "brew install cloudflared",
                       "linux": "o pacote da sua distribuição (pkg.cloudflare.com) ou rode este script"}
-NECESSARIOS = ("cadcraft", "solidcraft")
+
+
+def instalavel(programa):
+    return programa in PACOTES or programa == "cloudflared"
 
 
 def abrir(url):
@@ -108,7 +114,7 @@ def baixar(programa, destino):
     cli = achados[-1]
     if SISTEMA != "windows":
         cli.chmod(cli.stat().st_mode | 0o755)       # o zip não guarda a permissão de execução
-    return str(cli)
+    return str(cli), soma
 
 
 def instalar_cloudflared(destino):
@@ -130,52 +136,69 @@ def instalar_cloudflared(destino):
         local.replace(cli)
     if SISTEMA != "windows":
         cli.chmod(cli.stat().st_mode | 0o755)
-    teste = subprocess.run([str(cli), "--version"], capture_output=True, text=True, timeout=60)
-    if teste.returncode != 0:
-        raise SystemExit(f"o cloudflared baixado não roda: {teste.stderr.strip()[:300]}")
-    print(f"INFO     {teste.stdout.strip()} ({tag}); SHA-256 {digest}")
+    if not versao_de(cli, "cloudflared"):
+        raise SystemExit("o cloudflared baixado não responde a --version")
+    print(f"INFO     cloudflared ({tag}); SHA-256 {digest}")
     return str(cli), digest
 
 
-def anotar(encontrados, digests):
-    """guarda o caminho de cada programa no config (mantém o que já estava lá)"""
-    antigo = json.loads(CONFIG.read_text(encoding="utf-8-sig")) if CONFIG.is_file() else {}
-    antigo.update({p: c for p, c in encontrados.items() if c})
-    antigo.update({f"{p}_sha256": d for p, d in digests.items()})
-    CONFIG.parent.mkdir(parents=True, exist_ok=True)
-    CONFIG.write_text(json.dumps(antigo, indent=2), encoding="utf-8")
-
-
-def achar_item(item):
-    return achar_cloudflared() if item == "cloudflared" else achar(item)
+def mostrar(itens, achados):
+    """uma linha por programa: o que foi achado e de onde, ou o que falta e como informar"""
+    for i in itens:
+        r = registro(i)
+        if achados[i]:
+            cli, origem, versao = achados[i]
+            print(f"OK       {i:<12} {cli}  {versao or '(versão não informada)'}  [{origem}]")
+        elif r["obrigatorio"]:
+            print(f"FALTA    {i:<12} {r['para']}")
+        else:
+            print(f"OPCIONAL {i:<12} {r['para']}")
+        if not achados[i] and instalavel(i):
+            print(f"         se já estiver instalado em outro lugar: python instalar.py --definir {i} \"CAMINHO\"")
+        elif not achados[i]:
+            print(f"         programa cadastrado que este script não instala: informe o caminho com --definir {i} \"CAMINHO\"")
 
 
 def main():
     op = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     op.add_argument("--baixar", action="store_true")
     op.add_argument("--simular", action="store_true")
-    op.add_argument("--so", choices=["cadcraft", "solidcraft", "cloudflared"])
-    op.add_argument("--destino", type=Path, default=Path.home() / "ArtCraft")
+    op.add_argument("--so", choices=list(PACOTES) + ["cloudflared"])
+    op.add_argument("--definir", nargs=2, metavar=("PROGRAMA", "CAMINHO"))
+    op.add_argument("--outro", nargs=2, metavar=("NOME", "EXECUTAVEL"))
+    op.add_argument("--pasta", type=Path)
+    op.add_argument("--destino", type=Path)
     args = op.parse_args()
-    destino = args.destino.expanduser().resolve()
-    itens = [args.so] if args.so else ["cadcraft", "solidcraft", "cloudflared"]
     print(f"INFO     sistema: {SISTEMA} {ARQ}; python {sys.version.split()[0]}")
     if sys.version_info < (3, 10):
         raise SystemExit("FALTA    Python 3.10 ou mais novo")
 
-    # 1º: verificar o que já existe
-    encontrados = {i: achar_item(i) for i in itens}
-    for i, cli in encontrados.items():
-        if cli:
-            print(f"OK       {i}  {cli}")
-        elif i in NECESSARIOS:
-            print(f"FALTA    {i}")
-        else:
-            print(f"OPCIONAL {i} (só para publicar um link): instalar com --baixar, ou {CLOUDFLARED_MANUAL[SISTEMA]}")
-    print("INFO     as fotos realistas usam a placa de vídeo; sem ela, use --rapido")
-    faltam = [i for i in itens if not encontrados[i]]
+    # ações de configuração: gravam e seguem para a conferência, para a pessoa ver o resultado
+    try:
+        if args.outro:
+            cadastrar_outro(*args.outro)
+            print(f"OK       {args.outro[0]} cadastrado (executável {args.outro[1]})")
+        if args.definir:
+            cli, versao = definir(*args.definir)
+            print(f"OK       {args.definir[0]} informado: {cli}  ({versao})")
+    except ValueError as e:
+        raise SystemExit(f"ERRO     {e}")
+    if args.pasta:
+        cfg = ler_config()
+        cfg["pasta_instalacao"] = str(args.pasta.expanduser().resolve())
+        gravar_config(cfg)
+        print(f"OK       pasta de instalação salva: {cfg['pasta_instalacao']}")
+    destino = (args.destino or pasta_instalacao()).expanduser().resolve()
 
-    # 2º: simular (mostra origem e tamanho, sem baixar o programa)
+    # 1º: procurar o que já existe e usar a versão instalada
+    cfg = ler_config()
+    itens = [args.so] if args.so else list(PROGRAMAS) + list(cfg["outros"])
+    achados = {i: detectar(i) for i in itens}
+    mostrar(itens, achados)
+    faltam = [i for i in itens if not achados[i] and instalavel(i)]
+    print("INFO     as fotos realistas usam a placa de vídeo; sem ela, use --rapido")
+
+    # 2º: simular (origem e tamanho, sem baixar)
     if args.simular:
         for i in faltam:
             if i == "cloudflared":
@@ -188,21 +211,20 @@ def main():
                 print(f"         sha256 publicado: {soma}")
         return
 
-    # 3º: instalar só o que falta, e só com --baixar
-    digests = {}
-    if args.baixar:
-        for i in faltam:
-            if i == "cloudflared":
-                encontrados[i], digests[i] = instalar_cloudflared(destino)
-            else:
-                encontrados[i] = baixar(i, destino)
-            print(f"OK       {i}  {encontrados[i]}")
-        anotar(encontrados, digests)
-        faltam = [i for i in itens if not encontrados[i] and i in NECESSARIOS]
-    elif faltam:
+    # 3º: instalar só o que falta, e só com --baixar; o que foi instalado fica registrado no config
+    if faltam and not args.baixar:
         print("Nada foi baixado. Rode com --baixar depois de a pessoa autorizar o download.")
-    if [i for i in faltam if i in NECESSARIOS]:
-        raise SystemExit(f"Faltam: {', '.join(i for i in faltam if i in NECESSARIOS)}.")
+    for i in (faltam if args.baixar else []):
+        if i == "cloudflared":
+            cli, digest = instalar_cloudflared(destino)
+            salvar(i, cli, "instalado", versao_de(cli, i), digest)
+        else:
+            cli, digest = baixar(i, destino)
+            salvar(i, cli, "instalado", versao_de(cli, i), digest)
+        print(f"OK       {i:<12} {cli}  [instalado]")
+    necessarios = [i for i in itens if registro(i)["obrigatorio"] and not detectar(i)]
+    if necessarios:
+        raise SystemExit(f"Faltam: {', '.join(necessarios)}. Use --definir se já estiverem instalados, ou --baixar.")
     print("Pronto.")
 
 

@@ -49,9 +49,39 @@ na primeira instalação real, com `--baixar --so cadcraft` em cada sistema.
 No Linux e no macOS, confira cada etapa na primeira vez e conte à pessoa o que falhar. No Linux sem placa de
 vídeo acessível, use `--rapido` nas fotos.
 
+## Onde ficam os programas (configuração)
+
+Cada programa é procurado nesta ordem: variável de ambiente (`CADCRAFT_CLI`, `SOLIDCRAFT_CLI`, `CLOUDFLARED`),
+o arquivo `~/.planta-apartamento/config.json`, o PATH e as pastas usuais. Quem achar o programa usa a versão
+que estiver instalada: o instalador não atualiza nada que já exista.
+
+Se o instalador não encontrar um programa que está no computador, informe o caminho no chat (ou no terminal):
+
+```
+python scripts/instalar.py --definir cadcraft "L:\Apps\Artcraft\CADCraft\cadcraft-cli.exe"
+```
+
+O caminho só é gravado depois de o programa responder a `--version`. Para outro programa que a skill deva usar:
+
+```
+python scripts/instalar.py --outro NOME_DO_EXECUTAVEL_SEM_EXTENSAO
+python scripts/instalar.py --definir NOME CAMINHO
+```
+
+Para escolher a pasta onde os downloads vão ficar nas próximas vezes (padrão `~/ArtCraft`):
+
+```
+python scripts/instalar.py --pasta "CAMINHO_DA_PASTA"
+```
+
+O `config.json` tem três partes: `pasta_instalacao`, `programas` (caminho, origem, versão e SHA-256 quando
+baixado) e `outros`. Pode ser editado à mão.
+
 ## Passo a passo
 
-1. Rode `python scripts/instalar.py` (só verifica). Se terminar em "Pronto.", acabou.
+1. Rode `python scripts/instalar.py` (só verifica). Ele mostra cada programa, de onde foi achado (variável,
+   configuração, PATH ou pasta usual) e a versão. Se terminar em "Pronto.", acabou.
+   Se algo instalado não foi achado, use `--definir` com o caminho que a pessoa informar.
 2. Se faltar Python, peça para a pessoa instalar (tabela acima) e abrir um terminal novo.
 3. Se faltar algo, rode `python scripts/instalar.py --simular`: mostra nome, tamanho e origem de cada download,
    sem baixar nada. Conte isso à pessoa e **espere o sim** (são uns 250 MB de programas de terceiros, mais o

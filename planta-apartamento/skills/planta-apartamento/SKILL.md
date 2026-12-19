@@ -33,7 +33,9 @@ Funciona em Windows, Linux e macOS. Nos exemplos, `python` vira `python3` no Lin
 python scripts/instalar.py
 ```
 
-Só confere. Se faltar algo, `python scripts/instalar.py --simular` mostra o que baixaria (sem baixar nada).
+Só confere: usa o que já estiver instalado (o caminho fica no `~/.planta-apartamento/config.json`) e mostra o
+que falta. Se a pessoa disser onde um programa está, grave com `python scripts/instalar.py --definir NOME CAMINHO`.
+Se faltar algo, `python scripts/instalar.py --simular` mostra o que baixaria (sem baixar nada).
 Com o sim da pessoa, `python scripts/instalar.py --baixar` instala o que falta (CADCraft, SolidCraft e o
 cloudflared, este só para o link público). O que exigir administrador ou senha é a própria pessoa que roda;
 siga `references/instalacao.md`.
