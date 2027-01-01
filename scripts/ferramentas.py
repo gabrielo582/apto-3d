@@ -2,10 +2,11 @@
 Ordem de busca de cada programa: variável de ambiente, arquivo de configuração (~/.planta-apartamento/config.json),
 PATH, pastas usuais e, no Linux, Flatpak. O "caminho" de um programa em Flatpak é "flatpak:<id do app>", e a linha de
 comando sai sempre de comando(), que libera para o isolamento do Flatpak as pastas usadas. O instalar.py é quem baixa e quem grava o que encontrou ou o que a pessoa informou no chat."""
-import json, os, platform, shutil, subprocess, sys
+import json, os, platform, shutil, sqlite3, subprocess, sys
+from contextlib import contextmanager
 from pathlib import Path
 
-CONFIG = Path.home() / ".planta-apartamento" / "config.json"
+CONFIG = Path.home() / ".planta-apartamento" / "config.db"
 SISTEMA = "windows" if os.name == "nt" else "macos" if sys.platform == "darwin" else "linux"
 ARQ = "arm64" if platform.machine().lower() in ("arm64", "aarch64") else "x64"
 EXE = ".exe" if SISTEMA == "windows" else ""
@@ -27,27 +28,67 @@ FLATPAK = {"cadcraft": ("ai.storyteller.cadcraft",),
 SKILL = Path(__file__).resolve().parents[1]
 
 
-def ler_config():
-    """o formato novo é {"pasta_instalacao", "programas": {nome: {caminho, origem, versao}}, "outros": {...}};
-    o antigo ({"cadcraft": "caminho"}) continua sendo lido"""
-    cfg = {}
-    if CONFIG.is_file():
-        try:
-            cfg = json.loads(CONFIG.read_text(encoding="utf-8-sig"))
-        except ValueError:
-            cfg = {}
-    progs = dict(cfg.get("programas") or {})
+ESQUEMA = """
+CREATE TABLE IF NOT EXISTS opcao (chave TEXT PRIMARY KEY, valor TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS programa (nome TEXT PRIMARY KEY, dados TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS outro (nome TEXT PRIMARY KEY, dados TEXT NOT NULL);
+"""
+
+
+@contextmanager
+def banco_config():
+    CONFIG.parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(CONFIG, timeout=20)
+    try:
+        con.executescript(ESQUEMA)
+        with con:
+            yield con
+    finally:
+        con.close()
+
+
+def _gravar(con, cfg):
+    for tabela, chave in (("programa", "programas"), ("outro", "outros")):
+        con.execute(f"DELETE FROM {tabela}")
+        con.executemany(f"INSERT INTO {tabela} VALUES (?,?)",
+                        [(n, json.dumps(v, ensure_ascii=False)) for n, v in cfg.get(chave, {}).items()])
+    con.execute("DELETE FROM opcao")
+    con.executemany("INSERT INTO opcao VALUES (?,?)", [(k, json.dumps(v, ensure_ascii=False)) for k, v in cfg.items()
+                                                       if k not in ("programas", "outros") and k not in PROGRAMAS])
+
+
+def _importar_json():
+    """config.json das versões anteriores: entra no banco uma vez; o arquivo fica onde está"""
+    antigo = CONFIG.with_name("config.json")
+    if CONFIG.is_file() or not antigo.is_file():
+        return
+    try:
+        cfg = json.loads(antigo.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return
+    progs = cfg.get("programas") or {}
     for nome in PROGRAMAS:
         if isinstance(cfg.get(nome), str) and nome not in progs:
             progs[nome] = {"caminho": cfg[nome], "origem": "antigo"}
     cfg["programas"] = progs
-    cfg.setdefault("outros", {})
+    with banco_config() as con:
+        _gravar(con, cfg)
+
+
+def ler_config():
+    _importar_json()
+    if not CONFIG.is_file():
+        return {"programas": {}, "outros": {}}
+    with banco_config() as con:
+        cfg = {k: json.loads(v) for k, v in con.execute("SELECT chave, valor FROM opcao")}
+        cfg["programas"] = {n: json.loads(d) for n, d in con.execute("SELECT nome, dados FROM programa")}
+        cfg["outros"] = {n: json.loads(d) for n, d in con.execute("SELECT nome, dados FROM outro")}
     return cfg
 
 
 def gravar_config(cfg):
-    CONFIG.parent.mkdir(parents=True, exist_ok=True)
-    CONFIG.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+    with banco_config() as con:
+        _gravar(con, cfg)
 
 
 def registro(programa):

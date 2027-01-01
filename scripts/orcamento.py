@@ -4,8 +4,8 @@ A lista sai da planta (levantamento.py). A busca de preços é feita pela IA, na
 (assets/orcamento/coletor.js), e cada preço é gravado com loja, link da página e data. Este script só confere
 e soma.
 
-  python orcamento.py --modelo <projeto>/orcamento.json     cria a lista em branco, para preencher
-  python orcamento.py <projeto>/orcamento.json <projeto>/saida
+  python orcamento.py --modelo <arquivo.json>               cria a lista em branco (importe com banco.py)
+  python orcamento.py <versao> [pasta_saida]
       grava saida/orcamento/orcamento.md (para ler) e orcamento.csv (para abrir no Excel)
 
 Cada item da lista tem uma categoria (servicos, materiais, eletrodomesticos, moveis), uma quantidade e:
@@ -15,6 +15,8 @@ Item sem cotação nem estimativa entra na lista como "sem cotação" e fica for
 import csv, json, re, sys
 from datetime import date
 from pathlib import Path
+
+import banco
 
 AQUI = Path(__file__).resolve().parent.parent
 MODELO = AQUI / "assets" / "orcamento" / "modelo.json"
@@ -53,8 +55,8 @@ def checar(lista):
                 erros.append(f"{rot}: 'preco' de '{c.get('loja')}' deve ser um número maior que zero")
             if not c.get("loja"):
                 erros.append(f"{rot}: cada cotação precisa de 'loja'")
-            if not str(c.get("url", "")).startswith("http"):
-                erros.append(f"{rot}: cada cotação precisa do 'url' da página da loja")
+            if c.get("url") and not str(c["url"]).startswith("http"):
+                erros.append(f"{rot}: o 'url' deve começar com http")
             if not DATA.match(str(c.get("data", ""))):
                 erros.append(f"{rot}: 'data' da cotação deve ser AAAA-MM-DD")
         est = it.get("estimativa")
@@ -183,13 +185,21 @@ def main(args):
         destino.write_bytes(MODELO.read_bytes())
         print("Lista em branco criada:", destino)
         return 0
-    lista_arq = Path(args[0])
-    pasta = Path(args[1]) / "orcamento" if len(args) > 1 else lista_arq.parent / "saida" / "orcamento"
-    try:
-        # utf-8-sig aceita o BOM que o Bloco de Notas do Windows põe no começo do arquivo
-        lista = json.loads(lista_arq.read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError) as e:
-        raise SystemExit(f"não consegui ler {lista_arq}: {e}")
+    alvo = Path(args[0])
+    if alvo.suffix == ".json" and alvo.is_file():              # lista avulsa em arquivo
+        pasta = Path(args[1]) / "orcamento" if len(args) > 1 else alvo.parent / "saida" / "orcamento"
+        try:
+            # utf-8-sig aceita o BOM que o Bloco de Notas do Windows põe no começo do arquivo
+            lista = json.loads(alvo.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError) as e:
+            raise SystemExit(f"não consegui ler {alvo}: {e}")
+    else:
+        projeto, versao = banco.localizar(alvo)
+        lista = banco.orcamento_do_banco(alvo)
+        if not lista:
+            raise SystemExit(f"não há orçamento no banco de {projeto} (versão {versao}): rode levantamento.py")
+        destino = Path(args[1]) if len(args) > 1 else projeto / versao / "saida"
+        pasta = destino / "orcamento"
     erros = checar(lista)
     if erros:
         print("A lista tem problemas, corrija e rode de novo:")

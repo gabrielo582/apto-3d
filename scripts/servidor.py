@@ -8,6 +8,9 @@ Ctrl+C encerra."""
 import atexit, gzip, hashlib, io, json, os, secrets, shutil, signal, sys, tempfile, threading, time, webbrowser, zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+import api
+import banco
+import galeria as paginas
 from ferramentas import MCP, achar, pasta_temporaria
 from publicar import programa_do
 
@@ -50,6 +53,8 @@ COMPRIMIDOS = {}        # (caminho, data) -> bytes em gzip
 FIXOS = {a.relative_to(TELA).as_posix(): a for a in TELA.rglob("*.js")}
 FIXOS.update({"texturas/" + a.name: a for a in (ASSETS / "texturas").glob("*.jpg")})
 FIXOS["materiais.json"] = ASSETS / "materiais.json"
+EDICAO = ASSETS / "galeria" / "edicao.js"
+REGERAR = threading.Lock()
 
 BOTAO_3D = ('<a href="visao-3d/" style="display:block;margin:14px 0;padding:14px;border-radius:8px;'
             'background:#2f6fb0;color:#fff;font:600 16px system-ui;text-align:center;text-decoration:none">'
@@ -174,6 +179,32 @@ class Pedido(BaseHTTPRequestHandler):
             dados.update(id=ident, nome=nome, comodos=comodos)
         return dados
 
+    def edita(self):
+        return not self.publico and api.ORCAMENTO is not None
+
+    def com_token(self):
+        return secrets.compare_digest(self.headers.get("X-Token", ""), TOKEN)
+
+    def acao(self):
+        try:
+            tamanho = int(self.headers.get("Content-Length", ""))
+            if not 0 < tamanho <= 100_000:
+                raise ValueError("pedido vazio ou grande demais")
+            pedido = json.loads(self.rfile.read(tamanho).decode("utf-8"))
+            if pedido.get("acao") == "regerar":
+                with REGERAR:
+                    saida = self.galeria.parent
+                    descricao = saida.parent / "apartamento.py"
+                    paginas.main(saida, descricao if descricao.is_file() else None, destino=self.galeria)
+            else:
+                api.agir(pedido)
+            self.em_json(200, api.estado())
+        except (ValueError, KeyError, TypeError, AttributeError) as e:
+            self.em_json(400, {"erro": str(e)})
+        except (Exception, SystemExit) as e:
+            print("falha na edição:", e, flush=True)
+            self.em_json(500, {"erro": str(e)[:300]})
+
     def do_GET(self):
         if not self.permitido():
             return
@@ -190,7 +221,16 @@ class Pedido(BaseHTTPRequestHandler):
             elif tem_3d:                                # página antiga ou feita à mão: só o botão
                 marca = b"</header>" if b"</header>" in pagina else b"<h2"
                 pagina = pagina.replace(marca, BOTAO_3D.encode() + marca, 1)
-            self.enviar(200, TIPOS[".html"], pagina, (str(arq), arq.stat().st_mtime_ns, tem_3d))
+            if self.edita():                            # só no local: o site publicado não leva nada disto
+                pagina = pagina.replace(b"</body>", f'<meta name="token" content="{TOKEN}">'
+                                        '<script src="/edicao.js"></script></body>'.encode(), 1)
+            self.enviar(200, TIPOS[".html"], pagina, (str(arq), arq.stat().st_mtime_ns, tem_3d, self.edita()))
+        elif caminho == "/edicao.js" and self.edita():
+            self.arquivo(EDICAO)
+        elif caminho == "/api/orcamento" and self.edita():
+            if not self.com_token():
+                return self.nada(403)
+            self.em_json(200, api.estado())
         elif caminho == "/projeto.zip" and self.galeria and (self.galeria / "projeto.zip").is_file():
             zipado = self.galeria / "projeto.zip"
             with zipado.open("rb") as f:
@@ -225,6 +265,8 @@ class Pedido(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.permitido():
             return
+        if self.path == "/api/acao" and self.edita() and self.com_token():
+            return self.acao()
         if self.publico or self.path != "/visao-3d/converter" \
                 or not secrets.compare_digest(self.headers.get("X-Token", ""), TOKEN):
             return self.nada(403)
@@ -282,6 +324,14 @@ def main():
         if not (galeria / "galeria.html").is_file():
             raise SystemExit(f"não há galeria.html em {galeria} (rode galeria.py antes)")
         Pedido.galeria = galeria
+        if not publico:
+            pasta, versao = banco.localizar(galeria.parent)
+            try:
+                banco.importar_antigo(pasta, versao)
+                if (pasta / banco.NOME).is_file():
+                    api.ORCAMENTO = (pasta, versao)
+            except (OSError, ValueError, KeyError) as e:
+                print("edição do orçamento desligada:", e, flush=True)
     if modelo:
         modelo = Path(modelo).resolve()
         projeto = modelo.parent / "projeto.json"

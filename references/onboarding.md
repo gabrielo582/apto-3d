@@ -11,8 +11,16 @@ Rode na pasta de trabalho da pessoa (ou aponte com `--em <pasta>`):
 python <skill>/scripts/onboarding.py --novo <nome_do_imovel>
 ```
 
-Cria `apto-3d-projetos/<nome>/entrada/ficha.json` em branco, com os campos explicados abaixo, e a pasta `v1/`.
-Guarde em `entrada/` a planta recebida; o `apartamento.py` vai em `v1/`. Não sobrescreve uma ficha que já existe.
+Cria `apto-3d-projetos/<nome>/dados.db` com a ficha em branco (campos explicados abaixo) e a pasta `v1/`.
+Guarde em `entrada/` a planta recebida; o `apartamento.py` vai em `v1/`. Não sobrescreve uma ficha que já existe. Grave as respostas conforme a pessoa for dando, só com os campos que mudaram (listas são
+substituídas inteiras):
+
+```
+echo '{"imovel": {"tipo": "apartamento", "pe_direito": 2.4}}' | python <skill>/scripts/onboarding.py --gravar <projeto> -
+```
+
+No PowerShell, prefira gravar o JSON num arquivo temporário (UTF-8) e passar o caminho no lugar do `-`.
+`--mostrar <projeto>` imprime a ficha inteira.
 
 ## 2. Conversar com a pessoa, nesta ordem
 
@@ -47,7 +55,7 @@ se prefere móveis prontos (modulares) ou planejados, prazo, e se quer o link p�
 ## 3. Conferir a ficha
 
 ```
-python scripts/onboarding.py --checar apto-3d-projetos/<nome>/entrada/ficha.json
+python scripts/onboarding.py --checar apto-3d-projetos/<nome>
 ```
 
 Mostra o que falta. Pelo menos estes campos são obrigatórios para desenhar: `planta.origem`, `imovel.tipo`,

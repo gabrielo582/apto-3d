@@ -1,12 +1,12 @@
 """Gera <pasta_saida>/publicar/galeria.html, a página padrão do projeto (abas Fotos, 3D, Orçamento e Anexos,
 com as imagens dentro), e projeto.zip. O visual está em assets/galeria/pagina.html.
 Uso: python galeria.py <pasta_saida> [apartamento.py] [--orcamento lista.json] [--sem-orcamento]
-O orçamento é procurado em orcamento/orcamento.json ao lado da pasta de saída (e, como antes, na própria saída e
-na pasta acima). Use --sem-orcamento antes de criar um
-link público se os valores não devem aparecer."""
+O orçamento vem do banco do projeto (dados.db); --orcamento usa um arquivo avulso. Use --sem-orcamento antes de criar
+um link público se os valores não devem aparecer."""
 import base64, html, json, os, re, shutil, subprocess, sys, tempfile, zipfile
 from pathlib import Path
 
+import banco
 import orcamento
 
 PAGINA = Path(__file__).resolve().parent.parent / "assets" / "galeria" / "pagina.html"
@@ -110,7 +110,8 @@ def aba_orcamento(linhas):
         partes.append(f'<details><summary>{e(nome)} ({len(ls)})<span>{e(total)}</span></summary><table><thead><tr><th>Item</th><th>Qtd.</th>'
                       '<th>Unitário</th><th>Total</th></tr></thead><tbody>')
         for l in ls:
-            fontes = [link(c["url"], f'{c["loja"]} {orcamento.reais(c["preco"])}') for c in l["cotacoes"]]
+            fontes = [link(c["url"], f'{c["loja"]} {orcamento.reais(c["preco"])}')
+                      or e(f'{c["loja"]} {orcamento.reais(c["preco"])}') for c in l["cotacoes"]]
             fontes.append(link(l["fonte"], "referência da estimativa"))
             nota = "; ".join(x for x in (l["confirmar"], l["obs"]) if x)
             detalhe = "".join(f"<small>{x}</small>" for x in (" · ".join(f for f in fontes if f), e(nota)) if x)
@@ -145,17 +146,15 @@ def main(saida, descricao=None, arq_orcamento=None, com_orcamento=True, destino=
     fotos = sorted((saida / "fotos").glob("*.png"), key=lambda f: (not f.stem.startswith("geral"), f.stem))
     if not plantas and not fotos:
         raise SystemExit("nada para publicar: rode montar.py antes")
-    if not com_orcamento:
-        arq_orcamento = None
-    elif arq_orcamento:
+    lista = linhas = None
+    if com_orcamento and arq_orcamento:
         arq_orcamento = Path(arq_orcamento).resolve()
         if not arq_orcamento.is_file():
             raise SystemExit(f"não encontrei {arq_orcamento}")
-    else:
-        arq_orcamento = next((p for p in (saida.parent / "orcamento" / "orcamento.json",
-                                           saida / "orcamento.json", saida.parent / "orcamento.json")
-                              if p.is_file()), None)
-    lista, linhas = ler_orcamento(arq_orcamento) if arq_orcamento else (None, None)
+        lista, linhas = ler_orcamento(arq_orcamento)
+    elif com_orcamento:
+        lista = banco.orcamento_do_banco(saida, nome)
+        linhas = orcamento.montar(lista) if lista else None
 
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)

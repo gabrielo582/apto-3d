@@ -1,10 +1,14 @@
 """Onboarding do imóvel: cria a ficha em branco e confere o que falta antes de desenhar (só Python).
   python onboarding.py --novo <nome> [--em <pasta>]    cria apto-3d-projetos/<nome>/ com entrada/ficha.json e v1/
   python onboarding.py --versao <nome> [--em <pasta>]  abre a próxima versão, copiando a descrição e o orçamento
-  python onboarding.py --checar <ficha.json>            mostra o que falta; sai com 0 se a ficha pode ir ao desenho
+  python onboarding.py --gravar <projeto> <arq.json | ->  grava na ficha só os campos enviados
+  python onboarding.py --mostrar <projeto>              imprime a ficha
+  python onboarding.py --checar <projeto>               mostra o que falta; sai com 0 se a ficha pode ir ao desenho
 O roteiro de conversa com a pessoa está em references/onboarding.md."""
 import json, shutil, sys
 from pathlib import Path
+
+import banco
 
 FICHA = {
     "planta": {"arquivo": None, "origem": None, "observacao": ""},
@@ -45,19 +49,19 @@ def versoes(pasta):
 
 def novo(nome, em=None):
     pasta = projeto(nome, em)
-    arq = pasta / "entrada" / "ficha.json"
-    if arq.exists():
-        raise SystemExit(f"já existe {arq}: confira, ou use --versao para uma nova versão")
-    for sub in (arq.parent, pasta / "v1" / "saida"):
+    if (pasta / banco.NOME).exists() or (pasta / "entrada" / "ficha.json").exists():
+        raise SystemExit(f"já existe um projeto em {pasta}: confira, ou use --versao para uma nova versão")
+    for sub in (pasta / "entrada", pasta / "v1" / "saida"):
         sub.mkdir(parents=True, exist_ok=True)
     ignorar = pasta.parent / ".gitignore"
     if not ignorar.exists():
-        ignorar.write_text("# dados pessoais e arquivos gerados; apague este arquivo para versionar o projeto\n*\n",
+        ignorar.write_text("# dados pessoais e arquivos gerados; apague o * abaixo para versionar o projeto\n*\n",
                            encoding="utf-8")
-    arq.write_text(json.dumps(FICHA, ensure_ascii=False, indent=2), encoding="utf-8")
-    print("Ficha criada:", arq)
+    with banco.abrir(pasta) as con:
+        banco.gravar_ficha(con, FICHA, FICHA)
+    print("Projeto criado:", pasta)
     print("Primeira versão:", pasta / "v1")
-    print("Preencha conversando com a pessoa (references/onboarding.md) e rode --checar.")
+    print("Preencha conversando com a pessoa (references/onboarding.md) com --gravar e rode --checar.")
 
 
 def versao(nome, em=None):
@@ -65,12 +69,46 @@ def versao(nome, em=None):
     antigas = versoes(pasta)
     if not antigas:
         raise SystemExit(f"não há projeto em {pasta}: comece com --novo")
-    nova = pasta / f"v{int(antigas[-1].name[1:]) + 1}"
+    anterior, nova = antigas[-1], pasta / f"v{int(antigas[-1].name[1:]) + 1}"
+    banco.importar_antigo(pasta, anterior.name)
     (nova / "saida").mkdir(parents=True)
-    for arq in ("apartamento.py", "orcamento.json"):
-        if (antigas[-1] / arq).is_file():
-            shutil.copy2(antigas[-1] / arq, nova / arq)
+    if (anterior / "apartamento.py").is_file():
+        shutil.copy2(anterior / "apartamento.py", nova / "apartamento.py")
+    with banco.abrir(pasta) as con:
+        banco.copiar_versao(con, anterior.name, nova.name)
     print("Nova versão:", nova)
+
+
+def abrir_ficha(alvo):
+    """pasta do projeto, com a ficha.json antiga já importada se o banco ainda não tem ficha"""
+    pasta = banco.localizar(alvo)[0]
+    if not pasta.is_dir():
+        raise SystemExit(f"não há projeto em {pasta}")
+    antiga = next((p for p in (pasta / "entrada" / "ficha.json", pasta / "ficha.json") if p.is_file()), None)
+    if not (pasta / banco.NOME).is_file() and not antiga:
+        raise SystemExit(f"não há projeto em {pasta}: comece com --novo")
+    with banco.abrir(pasta) as con:
+        if antiga and not con.execute("SELECT 1 FROM ficha").fetchone():
+            dados = json.loads(antiga.read_text(encoding="utf-8-sig"))
+            banco.gravar_ficha(con, {k: v for k, v in dados.items() if k in FICHA}, FICHA)
+            print(f"importado para o banco: {antiga}", file=sys.stderr)
+    return pasta
+
+
+def gravar(alvo, origem):
+    pasta = abrir_ficha(alvo)
+    try:
+        texto = sys.stdin.buffer.read().decode("utf-8-sig") if origem == "-" else Path(origem).read_text(encoding="utf-8-sig")
+        with banco.abrir(pasta) as con:
+            banco.gravar_ficha(con, json.loads(texto), FICHA)
+    except (OSError, ValueError, TypeError, AttributeError) as e:
+        raise SystemExit(f"nada foi gravado: {e}")
+    print("Ficha gravada.")
+
+
+def mostrar(alvo):
+    with banco.abrir(abrir_ficha(alvo)) as con:
+        print(json.dumps(banco.ler_ficha(con, FICHA), ensure_ascii=False, indent=2))
 
 
 def faltas(ficha):
@@ -103,12 +141,9 @@ def faltas(ficha):
     return obrig, avisos
 
 
-def checar(arq):
-    arq = Path(arq)
-    try:
-        ficha = json.loads(arq.read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError) as e:
-        raise SystemExit(f"não consegui ler {arq}: {e}")
+def checar(alvo):
+    with banco.abrir(abrir_ficha(alvo)) as con:
+        ficha = banco.ler_ficha(con, FICHA)
     obrig, avisos = faltas(ficha)
     area = sum((c.get("largura") or 0) * (c.get("comprimento") or 0) for c in ficha.get("comodos", []))
     print(f"Imóvel: {ficha['imovel'].get('nome') or '(sem nome)'}, {len(ficha.get('comodos', []))} cômodos, "
@@ -135,6 +170,10 @@ def main(args):
         return novo(args[1], em) or 0
     if len(args) == 2 and args[0] == "--versao":
         return versao(args[1], em) or 0
+    if len(args) == 3 and args[0] == "--gravar":
+        return gravar(args[1], args[2]) or 0
+    if len(args) == 2 and args[0] == "--mostrar":
+        return mostrar(args[1]) or 0
     if len(args) == 2 and args[0] == "--checar":
         return checar(args[1])
     raise SystemExit(__doc__)

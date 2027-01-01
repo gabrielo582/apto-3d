@@ -21,7 +21,7 @@ Você conversa com a IA; ela faz as perguntas, escreve a descrição do imóvel 
 
 ```mermaid
 flowchart TD
-    A["Você: manda a planta, as medidas e o que quer"] --> B["IA: preenche a ficha<br/>onboarding.py"]
+    A["Você: manda a planta, as medidas e o que quer"] --> B["IA: preenche a ficha no banco<br/>onboarding.py"]
     B --> C{"Você: ficha está certa?"}
     C -- ajustar --> B
     C -- sim --> D["IA: confere os programas<br/>instalar.py (baixa só com o seu sim)"]
@@ -81,9 +81,24 @@ Sempre em `apto-3d-projetos/`, na pasta onde você está trabalhando:
 apto-3d-projetos/
   .gitignore          criado pela skill: o Git ignora tudo aqui dentro
   meu-apto/
-    entrada/          ficha e planta recebida
-    v1/               apartamento.py, orcamento.json e saida/ (plantas, 3D, fotos, página)
+    dados.db          ficha, orçamento, produtos e histórico de preços (SQLite)
+    entrada/          planta recebida
+    v1/               apartamento.py e saida/ (plantas, 3D, fotos, página)
     v2/               a próxima versão
+```
+
+## Editar o orçamento
+
+Com o servidor local ligado (`iniciar.py`), a aba **Orçamento** permite mudar preços e quantidades, salvar mais
+de uma opção de produto por item, com loja e link, ver o histórico de preços e marcar a escolhida. Tudo fica em
+`dados.db`. A edição não vai para o link público nem para o site gerado.
+
+```mermaid
+erDiagram
+    ITEM }o--o{ PRODUTO : "opções (item_produto)"
+    PRODUTO ||--o{ OFERTA : "é vendido em"
+    LOJA ||--o{ OFERTA : tem
+    OFERTA ||--o{ PRECO : "histórico"
 ```
 
 ## Publicar num site seu

@@ -1,16 +1,10 @@
-"""Levanta, a partir da planta, a lista do que comprar e contratar (grava o orcamento.json, ainda sem preços).
-
-  python levantamento.py <projeto>/saida/projeto.json <projeto>/orcamento.json [--modulares]
-
---modulares: móveis prontos no lugar dos planejados (sem marceneiro e sem bancada de marmoraria).
-Itens acrescentados à mão no orcamento.json com "manual": true são mantidos ao rodar de novo.
-
-Só entra o que está no projeto: móveis e eletrodomésticos desenhados, e os materiais, pontos elétricos, pontos
-hidráulicos e serviços que saem das medidas dos cômodos. Cada item diz de onde veio ("origem"), leva o texto de
-busca ("busca") e um aviso quando é suposição ("confirmar"). Os pontos elétricos e hidráulicos são uma primeira
-estimativa: o projeto executivo é de quem vai fazer o serviço."""
+"""Levanta, a partir da planta, a lista do que comprar e contratar, e grava no banco do projeto.
+  python levantamento.py <versao>/saida/projeto.json <versao> [--modulares]
+Refazer o levantamento preserva preços, produtos escolhidos, quantidades editadas e itens acrescentados à mão."""
 import json, math, re, sys
 from pathlib import Path
+
+import banco
 
 PERDA = 1.10
 CONSTRUTORA = "conferir se a construtora já entrega"
@@ -382,26 +376,18 @@ def main(args):
     if len(args) != 2:
         raise SystemExit(__doc__)
     dados = json.loads(Path(args[0]).read_text(encoding="utf-8"))
-    destino = Path(args[1])
-    if destino.exists():
-        antigo = json.loads(destino.read_text(encoding="utf-8-sig"))
-        precos = {(i["categoria"], i["nome"]): i for i in antigo.get("itens", [])}
-    else:
-        precos = {}
+    pasta, versao = banco.localizar(args[1])
+    pasta.mkdir(parents=True, exist_ok=True)
+    banco.importar_antigo(pasta, versao)                       # preços colhidos antes do banco não se perdem
     lista = levantar(dados, modulares)
-    for it in lista["itens"]:                                  # refazer o levantamento não perde os preços já colhidos
-        velho = precos.get((it["categoria"], it["nome"]), {})
-        for k in ("cotacoes", "estimativa", "obs"):
-            if velho.get(k):
-                it[k] = velho[k]
-    nomes = {(i["categoria"], i["nome"]) for i in lista["itens"]}
-    if destino.exists():
-        lista["itens"] += [i for i in antigo.get("itens", []) if i.get("manual") and (i["categoria"], i["nome"]) not in nomes]
-    destino.parent.mkdir(parents=True, exist_ok=True)
-    destino.write_text(json.dumps(lista, ensure_ascii=False, indent=1), encoding="utf-8")
+    with banco.abrir(pasta) as con:
+        banco.gravar_lista(con, versao, lista)
+        fora = con.execute("SELECT COUNT(*) FROM item WHERE versao = ? AND fora_da_planta = 1", (versao,)).fetchone()[0]
     for cat in ("materiais", "eletrodomesticos", "moveis", "servicos"):
         print(f"{cat}: {sum(i['categoria'] == cat for i in lista['itens'])} itens")
-    print("Gravado:", destino)
+    if fora:
+        print(f"{fora} item(ns) saíram da planta e foram mantidos, fora do total, por terem dados seus")
+    print("Gravado:", pasta / banco.NOME, f"(versão {versao})")
 
 
 if __name__ == "__main__":

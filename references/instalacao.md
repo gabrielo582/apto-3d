@@ -52,7 +52,7 @@ vídeo acessível, use `--rapido` nas fotos.
 ## Onde ficam os programas (configuração)
 
 Cada programa é procurado nesta ordem: variável de ambiente (`CADCRAFT_CLI`, `SOLIDCRAFT_CLI`, `CLOUDFLARED`),
-o arquivo `~/.planta-apartamento/config.json`, o PATH e as pastas usuais. Quem achar o programa usa a versão
+o arquivo `~/.planta-apartamento/config.db`, o PATH e as pastas usuais. Quem achar o programa usa a versão
 que estiver instalada: o instalador não atualiza nada que já exista.
 
 Se o instalador não encontrar um programa que está no computador, informe o caminho no chat (ou no terminal):
@@ -74,8 +74,9 @@ Para escolher a pasta onde os downloads vão ficar nas próximas vezes (padrão 
 python scripts/instalar.py --pasta "CAMINHO_DA_PASTA"
 ```
 
-O `config.json` tem três partes: `pasta_instalacao`, `programas` (caminho, origem, versão e SHA-256 quando
-baixado) e `outros`. Pode ser editado à mão.
+O `config.db` tem três partes: `pasta_instalacao`, `programas` (caminho, origem, versão e SHA-256 quando
+baixado) e `outros`. É um banco SQLite: mude pelas opções do `instalar.py` (`--definir`, `--outro`,
+`--pasta`). Um `config.json` de versão anterior é importado na primeira vez.
 
 ## Linux com Flatpak
 
@@ -110,7 +111,7 @@ https://dl.flathub.org/repo/flathub.flatpakrepo`. O cloudflared não tem Flatpak
    sem baixar nada. Conte isso à pessoa e **espere o sim** (são uns 250 MB de programas de terceiros, mais o
    cloudflared se ela quiser o link público).
 4. Com o sim, `python scripts/instalar.py --baixar`. Ele instala só o que falta, em `~/ArtCraft` (sem
-   administrador), e anota os caminhos em `~/.planta-apartamento/config.json`. Para instalar um item só:
+   administrador), e anota os caminhos em `~/.planta-apartamento/config.db`. Para instalar um item só:
    `--so cadcraft`, `--so solidcraft` ou `--so cloudflared`. CADCraft e SolidCraft conferem o SHA-256 publicado;
    o cloudflared não publica SHA-256, então o script confere o HTTPS do GitHub oficial, roda `--version` e
    anota o SHA-256 calculado. Para o cloudflared, `winget` (Windows) e `brew` (macOS) conferem pelo próprio
@@ -134,7 +135,7 @@ Quem quer os programas com interface instala o launcher em
 github.com/storytold/craft-launcher/releases (há pacote para Windows, Linux e macOS) e, por
 ele, o CADCraft e o SolidCraft. É a pessoa que executa o instalador e aceita os termos. Os scripts procuram
 nas pastas usuais; se estiver em outro lugar, defina `CADCRAFT_CLI` e `SOLIDCRAFT_CLI` com o caminho de cada
-programa, ou edite o `config.json`.
+programa, ou edite o `config.db`.
 
 ## Usar as ferramentas também no chat (opcional)
 
