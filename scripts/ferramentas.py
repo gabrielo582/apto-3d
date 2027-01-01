@@ -1,6 +1,7 @@
 """Acha os programas externos (ArtCraft, cloudflared e outros) e conversa com eles (MCP por stdio). Só biblioteca padrão.
 Ordem de busca de cada programa: variável de ambiente, arquivo de configuração (~/.planta-apartamento/config.json),
-PATH e pastas usuais. O instalar.py é quem baixa e quem grava o que encontrou ou o que a pessoa informou no chat."""
+PATH, pastas usuais e, no Linux, Flatpak. O "caminho" de um programa em Flatpak é "flatpak:<id do app>", e a linha de
+comando sai sempre de comando(), que libera para o isolamento do Flatpak as pastas usadas. O instalar.py é quem baixa e quem grava o que encontrou ou o que a pessoa informou no chat."""
 import json, os, platform, shutil, subprocess, sys
 from pathlib import Path
 
@@ -20,6 +21,10 @@ PROGRAMAS = {
 # variável de ambiente que aponta para o programa (ex.: CADCRAFT_CLI); o cloudflared mantém o nome antigo
 AMBIENTE = {"cloudflared": "CLOUDFLARED"}
 NOMES = {p: v["exe"] + EXE for p, v in PROGRAMAS.items()}
+# ids dos pacotes Flatpak oficiais (o segundo do SolidCraft é o id antigo, de antes da versão nova)
+FLATPAK = {"cadcraft": ("ai.storyteller.cadcraft",),
+           "solidcraft": ("io.tangencylabs.solidcraft", "ai.storyteller.solidcraft")}
+SKILL = Path(__file__).resolve().parents[1]
 
 
 def ler_config():
@@ -97,11 +102,58 @@ def eh_programa(caminho):
     return p.is_file() and "share" not in p.parts[-4:]
 
 
+def flatpak_tem(app):
+    if SISTEMA != "linux" or not shutil.which("flatpak"):
+        return False
+    try:
+        return subprocess.run(["flatpak", "info", app], capture_output=True, timeout=30).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def existe(caminho):
+    c = str(caminho)
+    return flatpak_tem(c[8:]) if c.startswith("flatpak:") else eh_programa(c)
+
+
+def linha_de_comando(cli, exe, args=(), pastas=()):
+    """lista para o subprocess. No Flatpak, só o que for liberado aqui é visível ao programa: as pastas pedidas, as
+    dos argumentos que são caminhos (que viram absolutos) e a própria skill, esta só para leitura."""
+    cli, args = str(cli), [str(a) for a in args]
+    if not cli.startswith("flatpak:"):
+        return [cli, *args]
+    usar = [Path(p).expanduser().resolve() for p in pastas]
+    for i, a in enumerate(args):
+        if ("/" in a or os.sep in a) and not a.startswith(("-", "{", "[")):
+            p = Path(a).expanduser().resolve()
+            if p.is_dir() or p.parent.is_dir():
+                args[i] = str(p)
+                usar.append(p if p.is_dir() else p.parent)
+    liberar = [f"--filesystem={SKILL}:ro"] + [f"--filesystem={p}" for p in dict.fromkeys(usar)]
+    return ["flatpak", "run", *liberar, f"--command={exe}", cli[8:], *args]
+
+
+def comando(programa, args=(), pastas=()):
+    cli = achar(programa)
+    if not cli:
+        raise SystemExit(f"{programa} não encontrado. Rode scripts/instalar.py (veja references/instalacao.md).")
+    return linha_de_comando(cli, nome_exe(programa), args, pastas)
+
+
+def pasta_temporaria(programa):
+    """onde criar temporários que o programa precisa ler: o /tmp do Flatpak é só dele, então usa o cache da pessoa"""
+    if SISTEMA != "linux" or not str(achar(programa)).startswith("flatpak:"):
+        return None                                           # None: o temporário padrão do sistema
+    pasta = Path.home() / ".cache" / "planta-apartamento"
+    pasta.mkdir(parents=True, exist_ok=True)
+    return pasta
+
+
 def versao_de(cli, programa):
     """primeira linha do que o programa diz sobre a própria versão, ou None se não responder"""
     try:
-        r = subprocess.run([str(cli), *registro(programa)["versao"]], capture_output=True, text=True,
-                           timeout=30, encoding="utf-8", errors="replace")
+        r = subprocess.run(linha_de_comando(cli, nome_exe(programa), registro(programa)["versao"]),
+                           capture_output=True, text=True, timeout=30, encoding="utf-8", errors="replace")
     except (OSError, subprocess.TimeoutExpired):
         return None
     texto = (r.stdout or r.stderr or "").strip().splitlines()
@@ -116,7 +168,7 @@ def detectar(programa):
     guardado = cfg["programas"].get(programa, {}).get("caminho")
     fontes = [("variável de ambiente", variavel), ("configuração", guardado), ("PATH", shutil.which(nome))]
     for origem, c in fontes:
-        if c and eh_programa(c):
+        if c and existe(c):
             return str(c), origem, versao_de(c, programa)
     for base in pastas_provaveis():
         if base.is_dir():
@@ -124,6 +176,9 @@ def detectar(programa):
                 achados = sorted(filter(eh_programa, base.glob(padrao)))
                 if achados:
                     return str(achados[-1]), "pasta usual", versao_de(achados[-1], programa)
+    for app in FLATPAK.get(programa, ()):                     # por último: o programa direto não tem isolamento
+        if flatpak_tem(app):
+            return f"flatpak:{app}", "Flatpak", versao_de(f"flatpak:{app}", programa)
     return None
 
 
@@ -141,8 +196,8 @@ def definir(programa, caminho):
     """grava no config o caminho que a pessoa informou, depois de conferir que o programa responde"""
     if registro(programa) is None:
         raise ValueError(f"'{programa}' não é um programa conhecido: cadastre-o antes com --outro {programa} NOME_DO_EXE")
-    p = Path(caminho).expanduser().resolve()
-    if not eh_programa(p):
+    p = caminho if str(caminho).startswith("flatpak:") else Path(caminho).expanduser().resolve()
+    if not existe(p):
         raise ValueError(f"não encontrei um arquivo executável em {p}")
     versao = versao_de(p, programa)
     if not versao:
@@ -170,12 +225,11 @@ def cadastrar_outro(nome, exe):
 
 
 class MCP:
-    def __init__(self, programa, *args):
-        cli = achar(programa)
-        if not cli:
-            raise SystemExit(f"{programa} não encontrado. Rode scripts/instalar.py (veja references/instalacao.md).")
-        self.cli = cli
-        self.p = subprocess.Popen([cli, "mcp", *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+    def __init__(self, programa, *args, pastas=()):
+        """pastas: onde o programa vai ler e gravar depois de aberto (só faz diferença no Flatpak)"""
+        linha = comando(programa, ["mcp", *args], pastas)
+        self.cli = achar(programa)
+        self.p = subprocess.Popen(linha, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.DEVNULL, encoding="utf-8")
         self.n = 0
         self.rpc("initialize", {"protocolVersion": "2024-11-05", "capabilities": {},
@@ -204,4 +258,8 @@ class MCP:
         return texto
 
     def fechar(self):
-        self.p.kill()
+        try:
+            self.p.stdin.close()              # no Flatpak, fechar a entrada é o que encerra o programa lá dentro
+            self.p.wait(timeout=5)
+        except (OSError, subprocess.TimeoutExpired):
+            self.p.kill()

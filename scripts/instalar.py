@@ -3,15 +3,16 @@ Windows, Linux e macOS. Primeiro procura o que já está instalado (ambiente, co
 isso; só baixa o que falta, e só com --baixar. Não pede administrador nem senha.
   python instalar.py                                  confere e mostra o que está instalado e o que falta
   python instalar.py --definir cadcraft "CAMINHO"     informa onde já está instalado (fica salvo no config)
+  python instalar.py --baixar --flatpak              Linux: instala CADCraft e SolidCraft como Flatpak do usuário
   python instalar.py --outro NOME EXECUTAVEL          cadastra outro programa que a skill deve achar e usar
   python instalar.py --pasta PASTA                    pasta padrão para as próximas instalações (fica salva)
   python instalar.py --simular                        mostra o que seria baixado (arquivo, origem, tamanho)
   python instalar.py --baixar [--so NOME]             instala o que falta (só depois de a pessoa autorizar)
   python instalar.py --destino PASTA                  pasta só desta vez"""
-import argparse, hashlib, json, re, subprocess, sys, tarfile, urllib.request, zipfile
+import argparse, hashlib, json, re, shutil, subprocess, sys, tarfile, urllib.request, zipfile
 from pathlib import Path
 from ferramentas import (ARQ, NOMES, PROGRAMAS, SISTEMA, cadastrar_outro, definir, detectar, eh_programa,
-                         gravar_config, ler_config, pasta_instalacao, registro, salvar, versao_de)
+                         gravar_config, ler_config, pasta_instalacao, registro, salvar, versao_de, FLATPAK, flatpak_tem)
 
 # arquivo oficial de cada programa em cada sistema; {a} = arquitetura
 PACOTES = {
@@ -49,10 +50,12 @@ def ultimo_release(repo):
     return json.load(abrir(f"https://api.github.com/repos/{repo}/releases/latest"))
 
 
-def escolher(programa):
+def escolher(programa, flatpak=False):
     """(versão, arquivo do release, sha256 publicado)"""
     repo, por_sistema = PACOTES[programa]
     padrao, x64, arm = por_sistema[SISTEMA]
+    if flatpak:
+        padrao = programa + r"-[\d.]+-linux-{a}\.flatpak"
     release = ultimo_release(repo)
     arquivos = {a["name"]: a for a in release["assets"]}
     regra = padrao.format(a=arm if ARQ == "arm64" else x64)
@@ -117,6 +120,23 @@ def baixar(programa, destino):
     return str(cli), soma
 
 
+def instalar_flatpak(programa, destino):
+    """baixa o pacote .flatpak do release, confere o SHA-256 e instala só para a pessoa (--user, sem administrador)"""
+    versao, alvo, soma = escolher(programa, flatpak=True)
+    destino.mkdir(parents=True, exist_ok=True)
+    local = destino / Path(alvo["name"]).name
+    if baixar_arquivo(alvo, local) != soma:
+        local.unlink()
+        raise SystemExit(f"SHA-256 não confere: {local.name}")
+    r = subprocess.run(["flatpak", "install", "--user", "-y", "--noninteractive", str(local)])
+    local.unlink()
+    app = FLATPAK[programa][0]
+    if r.returncode or not flatpak_tem(app):
+        raise SystemExit(f"o flatpak não instalou {app}; veja a mensagem acima (pode faltar o repositório flathub, "
+                         "de onde vem o runtime: veja references/instalacao.md)")
+    return f"flatpak:{app}", soma
+
+
 def instalar_cloudflared(destino):
     if sys.version_info < (3, 12) and SISTEMA != "windows":
         raise SystemExit("o cloudflared para macOS e Linux vem em .tgz: use Python 3.12 ou mais novo")
@@ -163,6 +183,7 @@ def main():
     op = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     op.add_argument("--baixar", action="store_true")
     op.add_argument("--simular", action="store_true")
+    op.add_argument("--flatpak", action="store_true", help="no Linux, instala CADCraft e SolidCraft como Flatpak")
     op.add_argument("--so", choices=list(PACOTES) + ["cloudflared"])
     op.add_argument("--definir", nargs=2, metavar=("PROGRAMA", "CAMINHO"))
     op.add_argument("--outro", nargs=2, metavar=("NOME", "EXECUTAVEL"))
@@ -189,6 +210,8 @@ def main():
         gravar_config(cfg)
         print(f"OK       pasta de instalação salva: {cfg['pasta_instalacao']}")
     destino = (args.destino or pasta_instalacao()).expanduser().resolve()
+    if args.flatpak and (SISTEMA != "linux" or not shutil.which("flatpak")):
+        raise SystemExit("ERRO     --flatpak só vale no Linux com o comando flatpak instalado")
 
     # 1º: procurar o que já existe e usar a versão instalada
     cfg = ler_config()
@@ -206,7 +229,7 @@ def main():
                 print(f"BAIXARIA {alvo['name']} ({alvo['size'] / 1e6:.0f} MB, {tag}) de {alvo['browser_download_url']}")
                 print("         sem SHA-256 publicado: a conferência é o HTTPS do GitHub oficial e --version")
             else:
-                versao, alvo, soma = escolher(i)
+                versao, alvo, soma = escolher(i, args.flatpak)
                 print(f"BAIXARIA {alvo['name']} ({alvo['size'] / 1e6:.0f} MB, {versao}) de {alvo['browser_download_url']}")
                 print(f"         sha256 publicado: {soma}")
         return
@@ -219,7 +242,7 @@ def main():
             cli, digest = instalar_cloudflared(destino)
             salvar(i, cli, "instalado", versao_de(cli, i), digest)
         else:
-            cli, digest = baixar(i, destino)
+            cli, digest = (instalar_flatpak if args.flatpak else baixar)(i, destino)
             salvar(i, cli, "instalado", versao_de(cli, i), digest)
         print(f"OK       {i:<12} {cli}  [instalado]")
     necessarios = [i for i in itens if registro(i)["obrigatorio"] and not detectar(i)]

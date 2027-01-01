@@ -5,7 +5,7 @@ Uso: python render.py <pasta_saida> [--rapido] [--tam 1200,900,96] [--lote N] [-
 --rapido: sem texturas e sem placa de vídeo (snapshot simples), bom para conferir posições."""
 import json, math, platform, subprocess, sys, time
 from pathlib import Path
-from ferramentas import MCP, achar
+from ferramentas import MCP, comando
 
 TEXTURAS = Path(__file__).resolve().parent.parent / "assets" / "texturas"
 # tabela cor -> textura, a mesma que a visita virtual usa
@@ -25,8 +25,8 @@ class SolidCraft(MCP):
 
 def montar_sc(pasta, nome):
     """nome.json (lista de comandos) -> nome.sc"""
-    subprocess.run([achar("solidcraft"), "run", str(pasta / f"{nome}.json"), "--save", str(pasta / f"{nome}.sc"),
-                    "--quiet"], check=True, stdout=subprocess.DEVNULL)
+    subprocess.run(comando("solidcraft", ["run", pasta / f"{nome}.json", "--save", pasta / f"{nome}.sc",
+                                          "--quiet"]), check=True, stdout=subprocess.DEVNULL)
 
 
 def quadro(corpo, passo, veio, n):
@@ -169,9 +169,9 @@ def main():
         print("modelo", f"{nome}.sc", flush=True)
         if rapido:
             for f in pendentes:
-                subprocess.run([achar("solidcraft"), "snapshot", str(pasta / f"{nome}.sc"), "--out",
+                subprocess.run(comando("solidcraft", ["snapshot", str(pasta / f"{nome}.sc"), "--out",
                                 str(pasta / "fotos" / f"{f['nome']}.png"), "--camera", json.dumps({k: v for k, v in camera(f).items() if k not in ("up", "roll")}),
-                                "--width", str(largura), "--height", str(altura), "--no-grid", "--no-axes"],
+                                "--width", str(largura), "--height", str(altura), "--no-grid", "--no-axes"]),
                                check=True, stdout=subprocess.DEVNULL)
                 print("ok", f["nome"], flush=True)
             continue

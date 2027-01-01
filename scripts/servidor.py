@@ -8,7 +8,7 @@ Ctrl+C encerra."""
 import atexit, gzip, hashlib, io, json, os, secrets, shutil, signal, sys, tempfile, threading, webbrowser, zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from ferramentas import MCP, achar
+from ferramentas import MCP, achar, pasta_temporaria
 
 ASSETS = Path(__file__).resolve().parent.parent / "assets"
 TELA = ASSETS / "visualizador"
@@ -17,7 +17,7 @@ LIMITE = 300 * 1024 * 1024
 TIPOS = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
          ".json": "application/json", ".jpg": "image/jpeg", ".glb": "model/gltf-binary"}
 TOKEN = secrets.token_urlsafe(24)
-TEMP = Path(tempfile.mkdtemp(prefix="visita-"))
+TEMP = Path(tempfile.mkdtemp(prefix="visita-", dir=pasta_temporaria("solidcraft")))
 atexit.register(shutil.rmtree, TEMP, True)
 
 MODELOS = {}            # id -> (caminho do .glb, nome, cômodos)

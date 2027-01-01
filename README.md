@@ -50,6 +50,7 @@ CADCraft e SolidCraft conferem o SHA-256 publicado. O guia completo, por sistema
 |---|---|
 | Windows 11 (x64) | fluxo inteiro, incluindo downloads |
 | Linux (Ubuntu no WSL, x86_64) | verificação e downloads; render com placa de vídeo recusado no WSL |
+| Linux com Flatpak | `--flatpak` no instalador; testado só com um `flatpak` simulado |
 | macOS | não testado: os nomes de arquivo batem com os releases, mas o código não foi executado |
 
 ## Como usar

@@ -9,9 +9,9 @@ from ferramentas import MCP
 
 
 class Desenho:
-    def __init__(self, dados):
+    def __init__(self, dados, saida):
         self.d = dados
-        self.cad = MCP("cadcraft")
+        self.cad = MCP("cadcraft", pastas=[saida])
         self.cad.tool("new_drawing")
 
     def ex(self, comando, **params):
@@ -211,14 +211,14 @@ def main(saida, modo):
     dados = json.loads((saida / "projeto.json").read_text(encoding="utf-8"))
     nome = dados["nome"]
     if modo == "mobiliada":
-        d = Desenho(dados)
+        d = Desenho(dados, saida)
         d.pisos(); d.moveis(); d.paredes(); d.janelas(); d.portas(); d.nomes_comodos(False); d.rotulos_moveis(False)
         d.salvar(saida / "planta_mobiliada", f"{nome} - planta mobiliada")
     elif modo == "medidas":
-        d = Desenho(dados)
+        d = Desenho(dados, saida)
         d.pisos(); d.paredes(); d.janelas(); d.portas(); d.nomes_comodos(True); d.cotas()
         d.salvar(saida / "planta_medidas_paredes", f"{nome} - medidas (m)")
-        d = Desenho(dados)
+        d = Desenho(dados, saida)
         d.pisos(); d.moveis(); d.paredes(); d.janelas(); d.portas(); d.rotulos_moveis(True); d.cotas()
         d.salvar(saida / "planta_medidas_moveis", f"{nome} - móveis e medidas (m)")
     else:

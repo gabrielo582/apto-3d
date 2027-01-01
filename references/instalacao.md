@@ -77,6 +77,29 @@ python scripts/instalar.py --pasta "CAMINHO_DA_PASTA"
 O `config.json` tem três partes: `pasta_instalacao`, `programas` (caminho, origem, versão e SHA-256 quando
 baixado) e `outros`. Pode ser editado à mão.
 
+## Linux com Flatpak
+
+CADCraft e SolidCraft publicam um `.flatpak` em cada release do GitHub (ids `ai.storyteller.cadcraft` e
+`io.tangencylabs.solidcraft`). A skill reconhece os dois já instalados e, para instalar assim:
+
+```
+python3 scripts/instalar.py --simular --flatpak
+python3 scripts/instalar.py --baixar --flatpak
+```
+
+A instalação é só do usuário (`flatpak install --user`), com o SHA-256 conferido. O runtime vem do Flathub; se o
+`flatpak` reclamar que falta o repositório, rode `flatpak remote-add --user --if-not-exists flathub
+https://dl.flathub.org/repo/flathub.flatpakrepo`. O cloudflared não tem Flatpak: usa o binário normal.
+
+- **Ordem de preferência:** se também houver o programa direto (`.tar.gz`, pacote da distribuição), ele é usado.
+  Para forçar o Flatpak: `python3 scripts/instalar.py --definir cadcraft flatpak:ai.storyteller.cadcraft`.
+- **Isolamento:** a cada chamada a skill libera só a pasta do projeto e a própria skill (leitura). Guarde o
+  projeto dentro da sua pasta pessoal, não em `/tmp`.
+- **Agente também em Flatpak:** se o editor ou agente roda isolado, ele não enxerga o comando `flatpak` do
+  sistema. Use o `--baixar` sem `--flatpak`, que instala em `~/ArtCraft`.
+- **Testado:** só com um `flatpak` simulado no Ubuntu do WSL. O isolamento real e o render com placa de vídeo
+  dentro do Flatpak ainda não foram testados.
+
 ## Passo a passo
 
 1. Rode `python scripts/instalar.py` (só verifica). Ele mostra cada programa, de onde foi achado (variável,
