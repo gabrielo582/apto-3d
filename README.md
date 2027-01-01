@@ -15,6 +15,37 @@ o que já existe) é preenchida com a pessoa, e só então o desenho começa.
 
 *Imagem de um apartamento de exemplo, não de um projeto real.*
 
+## Onde abrir: http://localhost:8765
+
+Com o sistema ligado, **a página fica em http://localhost:8765** (porta **8765**). Para ligar:
+
+```
+python ~/.claude/skills/planta-apartamento/iniciar.py apto-3d-projetos/meu-apto
+```
+
+Se a 8765 já estiver ocupada, o sistema escolhe outra porta. O endereço certo é sempre o que aparece no terminal,
+na linha `Servidor em http://127.0.0.1:...`. No Docker, é a porta do `-p` (8765 no exemplo abaixo).
+
+## Telas do sistema
+
+Prints de um apartamento de exemplo. Os preços e a loja são inventados.
+
+**Orçamento**, com cada móvel e aparelho numerado na planta:
+
+![Aba Orçamento](docs/telas/orcamento.png)
+
+**Visita 3D**, com os itens do orçamento sobre os móveis:
+
+![Visita 3D](docs/telas/visita-3d.png)
+
+**Fotos**:
+
+![Aba Fotos](docs/telas/fotos.png)
+
+**Preferências**:
+
+![Aba Preferências](docs/telas/preferencias.png)
+
 ## Extensões: quando a sua planta pede algo a mais
 
 Móvel com forma própria, detalhe de porta ou parede, outra regra de compra: crie um arquivo em
@@ -253,7 +284,8 @@ Para ver o projeto no navegador:
 python ~/.claude/skills/planta-apartamento/iniciar.py apto-3d-projetos/meu-apto
 ```
 
-A página tem as abas **Fotos**, **3D**, **Orçamento** e **Anexos**.
+A página abre em http://localhost:8765 e tem as abas **Preferências**, **Fotos**, **3D**, **Orçamento**, **Anexos**,
+**Ambiente** e **Histórico**.
 
 O orçamento pode ser feito com móveis planejados ou, para gastar menos, com móveis prontos (`--modulares`).
 
