@@ -263,6 +263,22 @@ PONTOS = {"Cama": (2, 0, 0, 0), "TV": (2, 0, 0, 0), "Geladeira": (1, 0, 0, 0), "
           "Lavadora": (1, 0, 1, 1), "Tanque": (0, 0, 1, 1), "Monitor": (4, 0, 0, 0), "Remo": (1, 0, 0, 0)}
 
 
+COLCHOES = ((1.15, "solteiro", "88x188", 1), (1.50, "casal", "138x188", 2), (1.75, "queen", "158x198", 2),
+            (9, "king", "193x203", 2))
+
+
+def camas(largura, modulares=False):
+    """as compras de uma cama dependem da largura dela"""
+    tipo, medida, travesseiros = next((t, m, n) for limite, t, m, n in COLCHOES if largura < limite)
+    if modulares:
+        cama = [M("Quarto", f"Cama box de {tipo} com colchão {medida}", f"cama box {tipo} com colchão {medida}")]
+    else:
+        cama = [M("Quarto", "Cama de " + tipo + " (estrutura) {w}x{d}", f"cama {tipo} estrutura metal industrial preta"),
+                M("Quarto", f"Colchão de {tipo} {medida}", f"colchão {tipo} {medida}")]
+    return cama + [M("Quarto", "Travesseiro", "travesseiro", travesseiros),
+                   M("Quarto", f"Jogo de cama {tipo}", f"jogo de cama {tipo}", 1)]
+
+
 def base_de(nome):
     return re.sub(r" \d+$", "", nome)
 
@@ -277,6 +293,8 @@ def moveis(dados, L, modulares=False):
         if base in SEM_COMPRA:
             continue
         regras = (modulares and MODULARES.get(base)) or CATALOGO.get(base) or [M("Outros", "{nome} {maior}x{menor} m", "{nome}", aviso="item fora do catálogo")]
+        if base == "Cama":
+            regras = camas(min(m["w"], m["d"]), modulares)
         for cat, grupo, item, qtd, busca, aviso in regras:
             medidas["nome"] = base
             L.add(cat, grupo, item.format(**medidas), qtd, "un", "planta: " + base, busca.format(**medidas), aviso)

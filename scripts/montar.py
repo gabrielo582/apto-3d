@@ -15,12 +15,15 @@ def descrever(arquivo, saida, corte=None):
     else:
         os.environ.pop("CORTE", None)
     sys.path.insert(0, str(AQUI))
-    import maquete
+    import conferir, maquete
     maquete.P = None
     runpy.run_path(str(arquivo), run_name="apartamento")
     if maquete.P is None:
         raise SystemExit("a descrição precisa chamar iniciar() (veja assets/exemplo/apartamento.py)")
     passos, corpos = maquete.gerar(saida)
+    if not corte:
+        for aviso in conferir.conferir(maquete.P):
+            print("AVISO:", aviso, flush=True)
     print("maquete cortada" if corte else "modelo", f"{passos} passos, {corpos} peças")
 
 

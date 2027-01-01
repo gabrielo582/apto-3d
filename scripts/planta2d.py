@@ -166,7 +166,7 @@ class Desenho:
     def cota(self, p1, p2, at):
         h = self.ultimo(self.ex("dimlinear", p1=list(p1), p2=list(p2), at=list(at)))
         self.ex("dimoverride", handles=[h], DIMTXT=.11, DIMASZ=.09, DIMEXE=.05, DIMEXO=.04, DIMGAP=.03,
-                DIMDEC=2, DIMDSEP=44, DIMSCALE=1, DIMTAD=1)
+                DIMDEC=2, DIMDSEP=",", DIMSCALE=1, DIMTAD=1)
 
     def cotas(self):
         """cadeia de cotas internas por fora (embaixo e à esquerda) e totais"""

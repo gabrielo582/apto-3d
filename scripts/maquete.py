@@ -24,7 +24,7 @@ def iniciar(nome="Apartamento", pe_direito=2.40, altura_porta=2.10, cor_parede=P
     random.seed(7)
     P = {"nome": nome, "H": pe_direito, "HP": altura_porta, "cor_parede": cor_parede, "paredes": [], "vaos": [], "comodos": [],
          "paineis": [], "portas": [], "janelas": [], "fotos": [], "corpos": [], "commands": [], "cores": {},
-         "grupos": {}, "moveis": {}, "grupo": "Paredes", "n": 0, "tr": None,
+         "grupos": {}, "moveis": {}, "alturas": {}, "grupo": "Paredes", "n": 0, "tr": None,
          "corte": float(os.environ.get("CORTE", 99))}
 
 
@@ -51,6 +51,9 @@ def _mm(v):
 
 
 def _reg(cor, op, forma, geo, z0, z1):
+    if P["grupo"] in P["moveis"]:                      # de que altura a que altura vai cada móvel (para conferir.py)
+        a, b = P["alturas"].get(P["grupo"], (z0, z1))
+        P["alturas"][P["grupo"]] = (min(a, z0, z1), max(b, z0, z1))
     P["n"] += 1
     nome = f"c{P['n']:04d}"
     P["cores"].setdefault((cor, op), []).append(nome)
@@ -731,11 +734,16 @@ def _fotos_padrao():
     foto("geral_topo", (cx, cy - .01, t * 2.1), (cx, cy, 0), .6, True)
     altos = [(m["x"], m["y"], m["x"] + m["w"], m["y"] + m["d"]) for n, m in P["moveis"].items()
              if not n.startswith("Tapete")]
+    usados = set()
     for c in P["comodos"]:
         x0, y0, x1, y1 = c["r"]
         cantos = [(x0 + .2, y0 + .2), (x1 - .2, y1 - .2), (x1 - .2, y0 + .2), (x0 + .2, y1 - .2)]
         ex, ey = min(cantos, key=lambda p: sum(r[0] < p[0] < r[2] and r[1] < p[1] < r[3] for r in altos))
         nome = "dentro_" + "".join(ch if ch.isascii() and ch.isalnum() else "_" for ch in c["nome"].lower())
+        base, k = nome, 2
+        while nome in usados:                  # dois "Quarto": dentro_quarto e dentro_quarto_2
+            nome, k = f"{base}_{k}", k + 1
+        usados.add(nome)
         foto(nome, (ex, ey, 1.95), ((x0 + x1) / 2, (y0 + y1) / 2, .75), 1.35)
 
 

@@ -145,6 +145,10 @@ placa de vídeo (de 15 s a 1 min por foto em 900x675; `--tam 1200,900,96` para e
 batendo, rótulo em cima de outro, câmera dentro de um armário) só aparecem olhando. Use a lista de
 `references/conferencia.md`.
 
+**Leia os `AVISO:` que o `montar.py` imprime** (sobreposição, porta fora da parede, móvel fora do imóvel, parede que
+falta) e corrija o `apartamento.py` antes de mostrar a planta. Se um aviso descreve algo que é assim de propósito,
+diga isso à pessoa.
+
 ## Ver no navegador: a página do projeto (um servidor só)
 
 A página é **a mesma para todo projeto**, com quatro abas: **Fotos** (plantas e fotos, com ampliação),
