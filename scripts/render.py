@@ -1,7 +1,8 @@
 """Modelo 3D (.sc) e fotos realistas (path tracing na placa de vídeo) no SolidCraft.
-Uso: python render.py <pasta_saida> [--rapido] [--tam 1200,900,96] [--lote N] [--limite SEG] [--refazer] [nome ...]
+Uso: python render.py <pasta_saida> [--rapido] [--qualidade rascunho|normal|alta] [--tam 1200,900,96] [--lote N] [--limite SEG] [--refazer] [nome ...]
 --lote N: no máximo N fotos por execução (rode de novo para continuar); as que já existem são puladas.
 --limite SEG: tempo máximo por foto antes de tentar de novo (padrão 900). --refazer: gera de novo mesmo as prontas.
+--qualidade: rascunho (mais rápido), normal (padrão) ou alta (maior e bem mais demorada). --tam tem prioridade sobre ela.
 --rapido: sem texturas e sem placa de vídeo (snapshot simples), bom para conferir posições."""
 import json, math, platform, subprocess, sys, time
 from pathlib import Path
@@ -11,6 +12,10 @@ TEXTURAS = Path(__file__).resolve().parent.parent / "assets" / "texturas"
 # tabela cor -> textura, a mesma que a visita virtual usa
 MATERIAIS = {k: v for k, v in json.loads((TEXTURAS.parent / "materiais.json").read_text(encoding="utf-8")).items()
              if k.startswith("#")}
+
+
+# largura, altura, amostras
+QUALIDADES = {"rascunho": "960,720,48", "normal": "1200,900,96", "alta": "1920,1440,128"}
 
 
 class SolidCraft(MCP):
@@ -141,7 +146,10 @@ def main():
     if not rapido and not forcar and "microsoft" in platform.release().lower():
         raise SystemExit("WSL: o render com a placa de vídeo já derrubou o WSL inteiro em teste. Use --rapido aqui, gere "
                          "as fotos no Windows ou, sabendo do risco para o que estiver rodando no WSL, --forcar-gpu.")
-    tam = opcao(args, "--tam", "1200,900,96")
+    qualidade = opcao(args, "--qualidade", "normal")
+    if qualidade not in QUALIDADES:
+        raise SystemExit("--qualidade aceita: " + ", ".join(QUALIDADES))
+    tam = opcao(args, "--tam", QUALIDADES[qualidade])
     limite = int(opcao(args, "--limite", "900"))          # segundos por foto; passou disso, tenta de novo
     restante = int(opcao(args, "--lote", "0")) or None    # fotos por execução; 0 = todas
     pasta, pedidas = Path(args[0]).resolve(), args[1:]

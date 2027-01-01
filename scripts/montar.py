@@ -1,5 +1,5 @@
 """Ponto de entrada das três etapas.
-Uso: python montar.py <apartamento.py> <pasta_saida> 1|2|3|tudo [--rapido] [--tam L,A,AMOSTRAS]
+Uso: python montar.py <apartamento.py> <pasta_saida> 1|2|3|tudo [--rapido] [--qualidade rascunho|normal|alta] [--tam L,A,AMOSTRAS]
 1 = planta mobiliada   2 = planta com metragens   3 = modelo 3D e fotos"""
 import os, runpy, subprocess, sys
 from pathlib import Path

@@ -121,6 +121,32 @@
       botao(rotulo, async () => { modal.close(); await fazer(pedido); }, 'btn btn-error')));
   }
 
+  // fotos ou modelo novos: a página se recarrega sozinha, sem interromper quem está preenchendo ou na visita 3D
+  function acompanhar(sobre) {
+    let atual = document.querySelector('meta[name=versao]')?.content, aviso3d;
+    if (!atual) return;
+    const ocupado = () => modal.open || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.shadowRoot?.activeElement?.tagName
+                                                                       || document.activeElement?.tagName || '');
+    const olhar = async () => {
+      try {
+        if (!document.hidden) {
+          const v = await chamar('/api/versao'), nova = v.pagina + ':' + v.modelo;
+          if (nova !== atual) {
+            if (location.hash === '#3d') {
+              if (!aviso3d) {
+                aviso3d = el('div', { class: 'alert alert-info', role: 'status' }, 'Há imagens ou modelo novos.',
+                  botao('Atualizar', () => location.reload()));
+                aviso.append(aviso3d);
+              }
+            } else if (!ocupado()) return location.reload();
+          }
+        }
+      } catch { /* servidor desligado ou religando: tenta de novo */ }
+      setTimeout(olhar, 5000);
+    };
+    setTimeout(olhar, 5000);
+  }
+
   const tipos = () => [...new Set(dados.produtos.map(p => p.tipo).filter(Boolean))].sort();
   // o nome do projeto fica no banco; o botão ao lado dele muda
   const cabecalho = document.querySelector('header h1');
@@ -948,6 +974,7 @@
       return caixa;
     };
     desenhar();
+    acompanhar(sobre);
   } catch (e) {
     aba.prepend(el('p', { class: 'nota' }, 'Não consegui abrir a edição: ' + e.message));
   }

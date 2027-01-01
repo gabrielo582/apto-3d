@@ -46,6 +46,27 @@ Prints de um apartamento de exemplo. Os preços e a loja são inventados.
 
 ![Aba Preferências](docs/telas/preferencias.png)
 
+## Imagens novas sem religar
+
+Com o servidor ligado, pode gerar fotos, plantas ou o modelo 3D de novo: a página no seu computador se atualiza
+sozinha. Na aba **3D** ela mostra um aviso com o botão **Atualizar**, para não interromper a visita. O site já
+publicado não muda: gere o build e envie de novo.
+
+## Fotos mais rápidas ou maiores
+
+A visita 3D aproxima a luz e desenha na hora. As fotos simulam o caminho da luz (*path tracing*), por isso demoram
+minutos. Para ajustar ao seu computador, peça à IA ou rode, na pasta `saida` do projeto:
+
+```
+python ~/.claude/skills/planta-apartamento/scripts/render.py caminho/da/saida --qualidade rascunho --refazer
+```
+
+| Qualidade | Tamanho | Amostras |
+|---|---|---|
+| `rascunho` | 960 × 720 | 48 |
+| `normal` (padrão) | 1200 × 900 | 96 |
+| `alta` | 1920 × 1440 | 128 |
+
 ## Extensões: quando a sua planta pede algo a mais
 
 Móvel com forma própria, detalhe de porta ou parede, outra regra de compra: crie um arquivo em

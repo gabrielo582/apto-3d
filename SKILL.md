@@ -143,7 +143,14 @@ existem (`--refazer` gera de novo). `--limite 900` é o tempo máximo por foto a
 falhar duas vezes, as outras continuam e o comando lista quais faltam para rodar de novo.
 
 `--rapido` faz imagens sem textura em segundos: use para conferir posições e câmeras. A versão final usa a
-placa de vídeo (de 15 s a 1 min por foto em 900x675; `--tam 1200,900,96` para entregar).
+placa de vídeo e demora minutos: ela simula o caminho da luz, ao contrário da visita 3D.
+
+`--qualidade rascunho|normal|alta` (960x720, 48 amostras; 1200x900, 96; 1920x1440, 128). Se a pessoa reclamar de
+demora, sugira `rascunho`; se quiser imagem maior, `alta`, avisando que demora bem mais. Fotos que já existem são
+puladas: para mudar a qualidade delas, acrescente `--refazer`.
+
+Com o servidor ligado, fotos, plantas e modelo gerados de novo aparecem na página sozinhos, em alguns segundos:
+não religue o servidor por isso.
 
 **Abra cada imagem gerada e olhe antes de entregar.** Os erros comuns (móvel atravessando parede, porta
 batendo, rótulo em cima de outro, câmera dentro de um armário) só aparecem olhando. Use a lista de

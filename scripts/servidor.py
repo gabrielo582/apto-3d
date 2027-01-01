@@ -57,6 +57,7 @@ FIXOS = {a.relative_to(TELA).as_posix(): a for a in TELA.rglob("*.js")}
 FIXOS.update({"texturas/" + a.name: a for a in (ASSETS / "texturas").glob("*.jpg")})
 FIXOS["materiais.json"] = ASSETS / "materiais.json"
 EDICAO = {"/edicao.js": ASSETS / "galeria" / "edicao.js", "/edicao.css": ASSETS / "galeria" / "edicao.css"}
+ESPERA = 3      # segundos sem mudar antes de ler um arquivo recém-gerado
 REGERAR = threading.Lock()
 
 BOTAO_3D = ('<a href="visao-3d/" style="display:block;margin:14px 0;padding:14px;border-radius:8px;'
@@ -129,6 +130,8 @@ class Pedido(BaseHTTPRequestHandler):
     publico = False
     galeria = None          # pasta com galeria.html e projeto.zip
     inicial = None          # id do modelo que abre sozinho
+    modelo = None           # (arquivo .sc/.glb, data) do modelo inicial, para ver se foi gerado de novo
+    falhou = 0              # data das fotos que não deu para pôr na página: não tenta de novo a cada pedido
 
     def log_message(self, *a):
         pass
@@ -192,6 +195,47 @@ class Pedido(BaseHTTPRequestHandler):
         saida = self.galeria.parent
         paginas.main(saida, historico.descricao_de(saida), destino=self.galeria, vazia=True)
 
+    def atualizar(self):
+        """fotos, plantas ou modelo gerados com o servidor ligado entram sozinhos, sem religar"""
+        classe, agora = type(self), time.time()
+        if self.publico or not REGERAR.acquire(blocking=False):      # já tem outro pedido atualizando
+            return
+        try:
+            if classe.modelo:
+                arq, data = classe.modelo
+                nova = arq.stat().st_mtime if arq.is_file() else data
+                if nova != data and agora - nova > ESPERA:
+                    classe.modelo = (arq, nova)
+                    _, nome, comodos = MODELOS[classe.inicial]
+                    projeto = arq.parent / "projeto.json"
+                    if projeto.is_file():
+                        comodos = comodos_de(projeto.read_bytes())
+                    classe.inicial = registrar(arq.read_bytes(), nome, comodos)
+                    print("modelo 3D atualizado", flush=True)
+            pagina = self.galeria / "galeria.html" if self.galeria else None
+            if not (pagina and pagina.is_file() and api.ORCAMENTO and b'data-3d="nao"' in pagina.read_bytes()):
+                return                                              # página feita à mão: não é reescrita
+            saida = self.galeria.parent
+            fontes = [*saida.glob("planta_*.png"), *(saida / "fotos").glob("*.png")]
+            nova = max((f.stat().st_mtime for f in fontes), default=0)
+            # espera alguns segundos: a foto pode ainda estar sendo gravada
+            if nova > pagina.stat().st_mtime and nova != classe.falhou and agora - nova > ESPERA:
+                try:
+                    self.refazer()
+                    print("página atualizada com as imagens novas", flush=True)
+                except (Exception, SystemExit) as e:
+                    classe.falhou = nova
+                    print("não consegui atualizar a página:", e, flush=True)
+        except (Exception, SystemExit) as e:
+            print("não consegui atualizar:", e, flush=True)
+        finally:
+            REGERAR.release()
+
+    def versao_da_pagina(self):
+        pagina = self.galeria / "galeria.html" if self.galeria else None
+        return {"pagina": str(pagina.stat().st_mtime_ns) if pagina and pagina.is_file() else "",
+                "modelo": self.inicial or ""}
+
     def abrir_projeto(self, pasta):
         """passa a servir outro projeto (o importado, ou de volta ao de antes)"""
         pasta, versao = banco.localizar(pasta)
@@ -207,6 +251,7 @@ class Pedido(BaseHTTPRequestHandler):
             except (OSError, ValueError, RuntimeError, SystemExit) as e:
                 print("visita 3D indisponível neste projeto:", e, flush=True)
         classe.galeria, classe.inicial, api.ORCAMENTO = saida / "publicar", inicial, (pasta, versao)
+        classe.modelo = (saida / "projeto.sc", (saida / "projeto.sc").stat().st_mtime) if inicial else None
 
     def ambiente(self, pedido):
         """importação pela página: lista zips, importa e troca de projeto"""
@@ -284,6 +329,8 @@ class Pedido(BaseHTTPRequestHandler):
         if caminho in ("/", "/index.html"):
             if not self.galeria:
                 return self.ir("/visao-3d/")
+            self.atualizar()
+            tem_3d = bool(self.inicial) or not self.publico
             arq = self.galeria / "galeria.html"
             pagina = arq.read_bytes()
             if b'data-3d="nao"' in pagina:              # página padrão: a aba 3D já existe
@@ -293,7 +340,9 @@ class Pedido(BaseHTTPRequestHandler):
                 marca = b"</header>" if b"</header>" in pagina else b"<h2"
                 pagina = pagina.replace(marca, BOTAO_3D.encode() + marca, 1)
             if self.edita():                            # só no local: o site publicado não leva nada disto
+                v = self.versao_da_pagina()
                 pagina = pagina.replace(b"</body>", f'<meta name="token" content="{TOKEN}">'
+                                        f'<meta name="versao" content="{v["pagina"]}:{v["modelo"]}">'
                                         '<script src="/edicao.js"></script></body>'.encode(), 1)
             self.enviar(200, TIPOS[".html"], pagina, (str(arq), arq.stat().st_mtime_ns, tem_3d, self.edita()))
         elif caminho in EDICAO and self.edita():
@@ -302,6 +351,11 @@ class Pedido(BaseHTTPRequestHandler):
             if not self.com_token():
                 return self.nada(403)
             self.em_json(200, api.estado())
+        elif caminho == "/api/versao" and self.edita():
+            if not self.com_token():
+                return self.nada(403)
+            self.atualizar()
+            self.em_json(200, self.versao_da_pagina())
         elif caminho == "/api/historico" and self.edita():
             if not self.com_token():
                 return self.nada(403)
@@ -434,6 +488,7 @@ def main():
                                        comodos_de(projeto.read_bytes()) if projeto.is_file() else [])
         except (OSError, ValueError, RuntimeError) as e:
             raise SystemExit(f"não consegui abrir {modelo.name}: {e}")
+        Pedido.modelo = (modelo, modelo.stat().st_mtime)
     Pedido.publico = publico
     if publico and not (Pedido.galeria or Pedido.inicial):
         raise SystemExit("para publicar é preciso uma galeria ou um modelo")
