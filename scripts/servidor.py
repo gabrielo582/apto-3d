@@ -332,6 +332,10 @@ class Pedido(BaseHTTPRequestHandler):
             self.enviar(200, TIPOS[".html"], pagina.encode("utf-8"))
         elif resto == "inicial":
             self.em_json(200, self.resumo(self.inicial))
+        elif resto == "orcamento":                  # só o que a página pública já mostra
+            arq = self.galeria / "galeria.html" if self.galeria else None
+            texto = paginas.pecas_da_pagina(arq.read_text(encoding="utf-8")) if arq and arq.is_file() else "{}"
+            self.enviar(200, TIPOS[".json"], texto.encode("utf-8"))
         elif resto in FIXOS:
             self.arquivo(FIXOS[resto])
         elif resto.startswith("modelo/") and resto.endswith(".glb") and resto[7:-4] in MODELOS \

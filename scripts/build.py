@@ -83,6 +83,7 @@ def main(args):
     (destino / "galeria.html").unlink()
     if (saida / "projeto.sc").is_file():
         visita(saida, destino)
+        (destino / "visao-3d" / "orcamento").write_text(galeria.pecas_da_pagina(pagina), encoding="utf-8")
         pagina = pagina.replace('data-3d="nao"', 'data-3d="sim"', 1)
     else:
         pagina = pagina.replace(ABA.format("3d", "3D"), "", 1)

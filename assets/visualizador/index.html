@@ -20,7 +20,11 @@
   #comodos { left: 10px; bottom: 10px; display: flex; flex-wrap: wrap; gap: 6px; max-width: calc(100vw - 260px); }
   #mapa { right: 10px; bottom: 10px; cursor: crosshair; padding: 6px; }
   #mapa canvas { display: block; }
-  #ajuda { right: 10px; top: 66px; max-width: 290px; line-height: 1.6; color: #c9ccd1; }
+  #ajuda { right: 10px; top: 66px; width: min(290px, calc(100vw - 20px)); max-height: 45vh; overflow: auto; font-size: 12px; color: #c9ccd1; }
+  #ajuda header { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; color: #eee; }
+  #ajuda header button { padding: 0 7px; line-height: 1.4; }
+  #ajuda dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; }
+  #ajuda dt { color: #fff; font-weight: 600; }
   #inicio { position: fixed; inset: 0; display: grid; place-items: center; text-align: center; padding: 20px; background: #1c1e21; }
   #inicio.sobre { background: rgba(28, 30, 33, .75); }
   #inicio h1 { font-size: 24px; margin-bottom: 8px; }
@@ -41,6 +45,27 @@
     #comodos button { white-space: nowrap; }
     #toque { bottom: 72px; }
   }
+  .painel, #toque { z-index: 2; }
+  #inicio { z-index: 4; }
+  #marcas { position: fixed; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; }
+  #marcas .marca { position: absolute; left: 0; top: 0; pointer-events: auto; padding: 2px 7px; font-weight: 700; font-size: 13px;
+    background: #161513; color: #fff; border: 1.5px solid #fff; border-radius: 6px; }
+  #marcas .marca.pendente { background: #1d4ed8; border-style: dashed; }
+  #marcas .marca:hover, #marcas .marca.ativo { background: #ff8f00; color: #161513; }
+  #cartao3d { z-index: 3; width: min(360px, calc(100vw - 16px)); max-height: min(70vh, 560px); overflow: auto; padding: 0;
+    background: #181a1e; }
+  #cartao3d header { position: sticky; top: 0; display: flex; gap: 8px; align-items: center; padding: 9px 10px; background: #181a1e;
+    border-bottom: 1px solid #3a3e45; }
+  #cartao3d header b { background: #ff8f00; color: #161513; border-radius: 6px; padding: 2px 7px; }
+  #cartao3d header span { flex: 1; color: #c9ccd1; font-size: 12px; }
+  #cartao3d section { padding: 10px; border-bottom: 1px solid #2c3036; }
+  #cartao3d strong { display: block; font-size: 19px; color: #ffb347; }
+  #cartao3d small { color: #9aa0a8; }
+  #cartao3d ul { list-style: none; padding: 0; margin-top: 6px; }
+  #cartao3d li { background: #23262c; border: 1px solid #363b43; border-radius: 8px; padding: 7px 9px; margin-top: 6px; }
+  #cartao3d li.escolhido { border-color: #4a8fd4; }
+  #cartao3d .oferta { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; margin-top: 3px; }
+  #cartao3d a { color: #7db8f0; }
   [hidden] { display: none !important; }
   .embutido .fotos { display: none !important; }
 </style>
@@ -61,20 +86,38 @@
   <label class="so-visita extra"><input id="colisao" type="checkbox" checked> Colisão</label>
   <label class="so-geral" hidden>Cortar paredes <input id="corte" type="range" min="0.4" max="3" step="0.05" value="3"><span id="corte-v">inteiras</span></label>
   <label><input id="leve" type="checkbox"> Modo leve</label>
+  <label id="l-orc" class="botao" hidden><input id="orc" type="checkbox"> Mostrar orçamento</label>
   <button id="b-ajuda">Ajuda</button>
   <label class="botao envio" hidden>Abrir outro<input class="arquivo" type="file" accept=".sc,.glb,.json" multiple hidden></label>
 </div>
 
+<div id="marcas" hidden></div>
+
 <div id="ajuda" class="painel" hidden>
-  <b>Visita</b><br>
-  W S ou ↑ ↓: andar<br>
-  A D: andar de lado<br>
-  ← → ou arrastar o mouse: olhar<br>
-  Shift: andar mais rápido<br>
-  Q E ou roda do mouse: descer e subir o olhar<br>
-  Portas abrem quando você chega perto.<br>
-  <b>Visão geral</b><br>
-  Arrastar gira, roda aproxima, botão direito move.
+  <header><b id="ajuda-titulo">Como navegar</b><button type="button" id="ajuda-fechar" aria-label="Fechar">×</button></header>
+  <dl data-modo="geral" data-com="mouse">
+    <dt>Botão esquerdo + arrastar</dt><dd>girar</dd>
+    <dt>Botão direito + arrastar</dt><dd>mover para os lados</dd>
+    <dt>Rolagem do mouse</dt><dd>aproximar e afastar</dd>
+    <dt>Botões dos cômodos</dt><dd>entrar no cômodo</dd>
+  </dl>
+  <dl data-modo="geral" data-com="toque">
+    <dt>Um dedo</dt><dd>girar</dd>
+    <dt>Dois dedos juntando ou abrindo</dt><dd>afastar e aproximar</dd>
+    <dt>Dois dedos arrastando</dt><dd>mover para os lados</dd>
+    <dt>Botões dos cômodos</dt><dd>entrar no cômodo</dd>
+  </dl>
+  <dl data-modo="visita" data-com="mouse">
+    <dt>W e S (ou ↑ ↓)</dt><dd>andar para frente e para trás</dd>
+    <dt>A e D</dt><dd>andar de lado</dd>
+    <dt>← → ou arrastar o mouse</dt><dd>olhar em volta</dd>
+    <dt>Shift</dt><dd>andar mais rápido</dd>
+    <dt>Q, E ou rolagem</dt><dd>abaixar e subir o olhar</dd>
+  </dl>
+  <dl data-modo="visita" data-com="toque">
+    <dt>▲ ▼</dt><dd>andar</dd>
+    <dt>◀ ▶ ou arrastar o dedo</dt><dd>olhar em volta</dd>
+  </dl>
 </div>
 
 <div id="comodos" class="painel" hidden></div>

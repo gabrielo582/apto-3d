@@ -127,11 +127,20 @@ def aba_orcamento(linhas, categorias=None, codigos=(), mapa=False):
     return "".join(partes)
 
 
+PEDIDO_DOCKER = """A skill Apto 3D está no contêiner Docker "apto3d", já ligado. Trabalhe dentro dele, sem instalar nada no meu computador.
+- Leia as instruções: docker exec apto3d cat SKILL.md (a pasta inicial é a da skill).
+- Rode os scripts: docker exec apto3d python scripts/<script>.py ...
+- Meus projetos ficam em /dados/apto-3d-projetos/.
+- Para editar um arquivo ou me entregar um, use docker cp (ex.: docker cp apto3d:/dados/apto-3d-projetos/meu-apto .).
+- Antes e depois de mudar algo, marque o histórico, como manda o SKILL.md.
+- Depois de gerar o 3D de novo: docker restart apto3d."""
+
+
 def aba_ambiente(com_ia):
     """três jeitos de montar o ambiente; a importação por arrastar só aparece no servidor local (edicao.js)"""
     clone = f"git clone {modelo.REPOSITORIO}.git"
     docker = (f"{clone}\ncd apto-3d\ndocker build -t apto-3d .\n"
-              "docker run --rm -p 127.0.0.1:8765:8765 -v apto3d-dados:/dados apto-3d")
+              "docker run -d --name apto3d -p 127.0.0.1:8765:8765 -v apto3d-dados:/dados apto-3d")
     formas = "".join(f'<button type="button" class="botao" data-forma="{c}" aria-pressed="{"true" if c == "ia" else "false"}">{n}</button>'
                      for c, n in (("ia", "Com IA"), ("manual", "Manual"), ("docker", "Docker")))
     return (f'<h2>Montar o ambiente</h2><div class="sub" role="group" aria-label="Como montar">{formas}</div>'
@@ -146,8 +155,13 @@ def aba_ambiente(com_ia):
             '<div data-painel="docker" hidden><p class="nota">Cria um contêiner com a skill em ~/.agents, CADCraft, SolidCraft '
             'e o servidor ligado. Precisa do Docker; a imagem é montada na sua máquina.</p>'
             f'<pre class="codigo">{e(docker)}</pre>'
-            '<p class="nota">Depois abra http://localhost:8765. Seus projetos ficam no volume apto3d-dados. '
-            'Usar IA dentro do contêiner é configuração sua, e as fotos realistas precisam de placa de vídeo.</p></div>')
+            '<p class="nota">Depois abra http://localhost:8765. Para desligar: docker stop apto3d; para ligar de novo: '
+            'docker start apto3d. Seus projetos ficam no volume apto3d-dados. As fotos realistas precisam de placa de vídeo.</p>'
+            '<h3>Usar com uma IA</h3><p class="nota">Não precisa instalar a IA dentro do contêiner: um agente que rode comandos '
+            'no seu computador (como o Claude Code ou o Gemini CLI) trabalha nele por docker exec. Envie este pedido:</p>'
+            f'<pre class="codigo" id="pedido-docker">{e(PEDIDO_DOCKER)}</pre>'
+            '<button type="button" class="botao" onclick="navigator.clipboard.writeText('
+            "document.getElementById('pedido-docker').textContent).then(()=>this.textContent='Copiado')\">Copiar o pedido</button></div>")
 
 
 def dados_do_mapa(svg, lista_pecas, linhas, codigos, categorias):
@@ -155,7 +169,8 @@ def dados_do_mapa(svg, lista_pecas, linhas, codigos, categorias):
     if not svg:
         return ""
     nomes = categorias or orcamento.CATEGORIAS
-    por_peca = {p["codigo"]: {"rotulo": pecas.rotulo(p), "itens": []} for p in lista_pecas}
+    por_peca = {p["codigo"]: {"rotulo": pecas.rotulo(p), "itens": [], "manual": bool(p.get("manual")),   # pos: para a visita 3D
+                              "pos": [round(p[k], 3) for k in ("x", "y", "w", "d", "z")]} for p in lista_pecas}
     for l in linhas or []:
         for c in codigos.get((l["categoria"], l["nome"]), []):
             if c in por_peca:
@@ -163,6 +178,12 @@ def dados_do_mapa(svg, lista_pecas, linhas, codigos, categorias):
                                              "qtd": f'{l["quantidade"]} {l["unidade"]}', "valor": faixa(l["total_min"], l["total_max"])})
     texto = json.dumps(por_peca, ensure_ascii=False).replace("<", "\\u003c")
     return f'<template id="mapa-molde">{svg}</template><script type="application/json" id="pecas-dados">{texto}</script>'
+
+
+def pecas_da_pagina(pagina):
+    """o mesmo {código: rótulo, lugar, itens} que a página pública leva, para a visita 3D; "{}" se não houver"""
+    achado = re.search(r'<script type="application/json" id="pecas-dados">(.*?)</script>', pagina, re.S)
+    return achado[1] if achado else "{}"
 
 
 def ler_orcamento(arq):
@@ -265,16 +286,16 @@ def main(saida, descricao=None, arq_orcamento=None, com_orcamento=True, destino=
         def arquivo(rotulo, f):
             return anexo(rotulo, f'download="{e(f.name)}" href="{dados_uri(f)}"', tamanho(f.stat().st_size))
 
-        com_ia = ['<p class="nota">Ainda não há um modelo para compartilhar: gere as plantas primeiro.</p>']
+        intro = 'Envie este pedido à sua IA para instalar e usar a skill. Importar um modelo é opcional.'
         if plantas or fotos:
             leva = [x for x, tem in (("plantas", plantas), ("fotos", fotos), ("3D", (saida / "projeto.sc").is_file()),
                                      ("preferências", exportado.get("preferencias")), ("orçamento", exportado.get("orcamento"))) if tem]
-            com_ia = [f'<p class="nota">Baixe o <a href="projeto.zip" download>projeto.zip</a> ({mb}; leva {e(", ".join(leva))}), '
-                      'guarde numa pasta e envie este pedido à sua IA, trocando o caminho.</p>',
-                      f'<pre class="codigo" id="pedido-ia">{e(modelo.PEDIDO)}</pre>',
-                      '<button type="button" class="botao" onclick="navigator.clipboard.writeText('
-                      "document.getElementById('pedido-ia').textContent).then(()=>this.textContent='Copiado')\">"
-                      'Copiar o pedido</button>']
+            intro += (f' Se quiser partir deste, baixe o <a href="projeto.zip" download>projeto.zip</a> ({mb}; leva '
+                      f'{e(", ".join(leva))}) e informe o caminho no passo 3.')
+        com_ia = [f'<p class="nota">{intro}</p>', f'<pre class="codigo" id="pedido-ia">{e(modelo.PEDIDO)}</pre>',
+                  '<button type="button" class="botao" onclick="navigator.clipboard.writeText('
+                  "document.getElementById('pedido-ia').textContent).then(()=>this.textContent='Copiado')\">"
+                  'Copiar o pedido</button>']
 
         anexos = ['<h2>Projeto completo</h2><ul class="anexos">',
                   anexo("Baixar tudo (.zip)", 'href="projeto.zip" download', mb), "</ul>"]

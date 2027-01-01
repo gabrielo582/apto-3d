@@ -31,12 +31,17 @@ releases oficiais.
 git clone https://github.com/gabrielo582/apto-3d.git
 cd apto-3d
 docker build -t apto-3d .
-docker run --rm -p 127.0.0.1:8765:8765 -v apto3d-dados:/dados apto-3d
+docker run -d --name apto3d -p 127.0.0.1:8765:8765 -v apto3d-dados:/dados apto-3d
 ```
 
 Abra http://localhost:8765. Os projetos ficam no volume `apto3d-dados`. Mantenha o `127.0.0.1:` no `-p`: quem abre a
 página consegue editar o projeto. Para outra porta, troque as duas juntas:
 `-e APTO3D_PORTA=9000 -p 127.0.0.1:9000:9000`. Fotos realistas precisam de placa de vídeo, que o contêiner não configura.
+
+`docker stop apto3d` desliga e `docker start apto3d` liga de novo.
+
+**Com uma IA:** um agente que rode comandos no seu computador trabalha no contêiner por `docker exec`, sem ser instalado
+dentro dele. A aba Ambiente da página traz o pedido pronto para copiar.
 
 ## Importar um modelo
 

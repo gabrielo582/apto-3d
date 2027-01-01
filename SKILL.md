@@ -153,6 +153,12 @@ batendo, rótulo em cima de outro, câmera dentro de um armário) só aparecem o
 falta) e corrija o `apartamento.py` antes de mostrar a planta. Se um aviso descreve algo que é assim de propósito,
 diga isso à pessoa.
 
+## Orçamento na visita 3D
+
+A visita abre na Visão geral com "Mostrar orçamento" marcado, que põe os códigos (P01...) sobre os móveis; o clique abre os itens de cada um. É uma camada
+da página, não muda o modelo. No site público o cartão leva só item, quantidade e valor. Projeto antigo: gere a página de
+novo (`galeria.py`) para o botão aparecer.
+
 ## Ver no navegador: a página do projeto (um servidor só)
 
 A página é **a mesma para todo projeto**, com quatro abas: **Fotos** (plantas e fotos, com ampliação),

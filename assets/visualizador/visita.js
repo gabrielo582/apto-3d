@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Terreno } from './andar.js';
+import { orcamentoNa3d } from './orcamento3d.js';
 
 const $ = s => document.querySelector(s);
 const tela = $('#cena');
@@ -49,6 +50,7 @@ orbita.maxPolarAngle = Math.PI * 0.49;
 
 const pessoa = { x: 0, z: 0, giro: 0, inclina: -0.08, altura: 1.6 };
 let modo = 'visita', modelo = null;      // modelo = {grupo, terreno, portas, teto, caixa, comodos, mapa}
+const orcamento = orcamentoNa3d({ camada: $('#marcas'), chave: $('#orc'), rotuloDaChave: $('#l-orc'), tela, token: TOKEN });
 
 // ------------------------------------------------------------------ materiais
 const materiais = fetch('./materiais.json').then(r => r.json());
@@ -166,11 +168,11 @@ function montar(gltf, tabela, comodos) {
   }
 
   const caixa = new THREE.Box3(), paredes = new THREE.Box3();
-  const obstaculos = [], pisos = [];
+  const obstaculos = [], pisos = [], caixasDeParede = [];
   for (const p of pecas) {
     const b = p.caixa, chao = { x0: b.min.x, z0: b.min.z, x1: b.max.x, z1: b.max.z, y1: b.max.y };
     caixa.union(b);
-    if (/^Paredes/i.test(p.grupo)) paredes.union(b);
+    if (/^Paredes/i.test(p.grupo)) { paredes.union(b); caixasDeParede.push(b); }
     if (p.porta) { portas.get(p.porta).caixa.union(b); continue; }
     if (/^Pisos/i.test(p.grupo) && b.max.y > -0.03 && b.max.y < 0.05) pisos.push(chao);
     else if (b.max.y > 0.15 && b.min.y < 1.7) obstaculos.push(chao);
@@ -188,7 +190,7 @@ function montar(gltf, tabela, comodos) {
     grupo.add(teto);
   }
   return { grupo, terreno: new Terreno(obstaculos, pisos), portas: [...portas.values()], teto, caixa,
-           altura, comodos, obstaculos, pisos };
+           altura, comodos, obstaculos, pisos, paredes: caixasDeParede };
 }
 
 function abrir(novo, nome) {
@@ -249,10 +251,12 @@ function irAoComodo(c) {
 
 // ------------------------------------------------------------------ carregar arquivos
 const aviso = texto => { $('#aviso').textContent = texto; };
-async function carregar(url, nome, comodos) {
+async function carregar(url, nome, comodos, doProjeto = false) {
   aviso('Montando o ambiente...');
   const [gltf, tabela] = await Promise.all([new GLTFLoader().loadAsync(url), materiais]);
   abrir(montar(gltf, tabela, comodos), nome);
+  trocarModo('geral');                            // abre vendo o imóvel de cima; os botões de cômodo levam à visita
+  orcamento.modelo(modelo, doProjeto);
   aviso('');
 }
 
@@ -348,10 +352,25 @@ function trocarModo(novo) {
   for (const e of document.querySelectorAll('.so-geral')) e.hidden = novo !== 'geral';
   $('#toque').hidden = !comToque || novo !== 'visita';
   cortar();
+  mostrarAjuda();
 }
 $('#m-visita').onclick = () => { trocarModo('visita'); tela.focus(); };
 $('#m-geral').onclick = () => trocarModo('geral');
-$('#b-ajuda').onclick = () => { $('#ajuda').hidden = !$('#ajuda').hidden; };
+// tutorial: aparece sozinho até a pessoa fechar (o navegador lembra); "Ajuda" abre e fecha
+function lembrar(fechado) { try { localStorage.setItem('ajuda-fechada', fechado ? '1' : ''); } catch { /* sem armazenamento */ } }
+let ajudaFechada = false;
+try { ajudaFechada = localStorage.getItem('ajuda-fechada') === '1'; } catch { /* sem armazenamento */ }
+function mostrarAjuda() {
+  const com = matchMedia('(pointer: coarse)').matches ? 'toque' : 'mouse';
+  for (const d of document.querySelectorAll('#ajuda dl')) d.hidden = d.dataset.modo !== modo || d.dataset.com !== com;
+  $('#ajuda-titulo').textContent = modo === 'geral' ? 'Como navegar: visão geral' : 'Como navegar: visita';
+  $('#ajuda').style.top = $('#topo').offsetHeight + 18 + 'px';
+  $('#ajuda').hidden = ajudaFechada || !modelo;
+}
+function ajuda(fechada) { ajudaFechada = fechada; lembrar(fechada); mostrarAjuda(); tela.focus(); }
+$('#b-ajuda').onclick = () => ajuda(!ajudaFechada);
+$('#ajuda-fechar').onclick = () => ajuda(true);
+addEventListener('resize', mostrarAjuda);
 function leve(sim) {
   $('#leve').checked = sim;
   sol.castShadow = !sim;
@@ -447,6 +466,7 @@ function quadro(agora) {
   portas();
   if (modelo.teto) modelo.teto.visible = modo === 'visita' && pessoa.altura < modelo.altura;
   renderer.render(cena, modo === 'visita' ? camera : cameraGeral);
+  orcamento.quadro(modo === 'visita' ? camera : cameraGeral, modo === 'visita');
   desenharMapa();
 
   quadros++;
@@ -488,6 +508,6 @@ fetch('./inicial').then(r => r.json()).then(i => {
   envio = i.envio;
   for (const e of document.querySelectorAll('.envio')) e.hidden = !envio;
   for (const e of document.querySelectorAll('.fotos')) e.hidden = !i.galeria;
-  if (i.id) return carregar('./modelo/' + i.id + '.glb', i.nome, i.comodos);
+  if (i.id) return carregar('./modelo/' + i.id + '.glb', i.nome, i.comodos, true);
   aviso('');
 }).catch(e => falha('Não consegui abrir: ' + e.message));
