@@ -70,6 +70,13 @@ apto-3d-projetos/
 Para guardar o que já foi aprovado antes de mudar, abra outra versão: `onboarding.py --versao <nome>` copia a
 descrição e o orçamento para `v2/` (e assim por diante). Trabalhe sempre na mais recente.
 
+**Pasta escolhida pela pessoa:** se ela indicar um diretório, passe-o em `--em <pasta>`; o `apto-3d-projetos/` é
+criado ali dentro. Não edite o `.gitignore` nem outros arquivos que já existam.
+
+**Arquivos que ela já tem:** procure na pasta indicada o que ajuda no projeto (planta, croqui, medidas, fotos,
+lista de móveis), diga o que achou e **copie** os úteis para `entrada/`. Não mova, renomeie nem altere os
+originais. Preencha a ficha com o que eles informam e pergunte só o que faltar.
+
 ## Coletar antes de desenhar
 
 Peça o que existir: planta do corretor ou da construtora (foto serve), medidas feitas com trena, fotos dos
