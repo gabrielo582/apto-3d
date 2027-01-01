@@ -15,6 +15,66 @@ o que já existe) é preenchida com a pessoa, e só então o desenho começa.
 
 *Imagem de um apartamento de exemplo, não de um projeto real.*
 
+## Como funciona
+
+Você conversa com a IA; ela faz as perguntas, escreve a descrição do imóvel e roda os scripts.
+
+```mermaid
+flowchart TD
+    A["Você: manda a planta, as medidas e o que quer"] --> B["IA: preenche a ficha<br/>onboarding.py"]
+    B --> C{"Você: ficha está certa?"}
+    C -- ajustar --> B
+    C -- sim --> D["IA: confere os programas<br/>instalar.py (baixa só com o seu sim)"]
+    D --> E["IA: escreve entrada/apartamento.py"]
+    E --> F["montar.py 1 e 2<br/>planta mobiliada e metragens"]
+    F --> G{"Você: layout e medidas conferem?"}
+    G -- ajustar --> E
+    G -- sim --> H["montar.py 3<br/>modelo 3D e fotos"]
+    H --> I["iniciar.py<br/>página e visita virtual"]
+    I --> J{"Você: aprovou?"}
+    J -- ajustar --> E
+    J -- sim --> K["levantamento.py<br/>lista tirada da planta"]
+    K --> L["IA: pesquisa os preços nas lojas"]
+    L --> M["orcamento.py e galeria.py<br/>orçamento na página"]
+    M --> N["Opcional, com o seu sim<br/>publicar.py: link temporário"]
+```
+
+| Quem | O que faz |
+|---|---|
+| Você | envia planta e medidas, confere cada etapa, autoriza downloads e publicação |
+| IA | pergunta o que falta, escreve a descrição, roda os scripts, pesquisa preços |
+| Scripts | desenham, geram o 3D, somam o orçamento e montam a página |
+
+### Exemplo de primeiro pedido
+
+Anexe a foto ou o PDF da planta e mande:
+
+> Use a skill planta-apartamento. Quero planejar meu apartamento, e a planta vai anexa. Pé-direito de 2,40 m.
+> A construtora entrega piso frio na cozinha e no banheiro, louças e portas. Já tenho geladeira e TV de 43".
+> Quero cama de casal, guarda-roupa, sofá de dois lugares e um canto para trabalhar. Prefiro móveis modulares
+> e quero gastar até R$ 30.000. Comece pela ficha do imóvel e me pergunte o que faltar.
+
+### O que é o apartamento.py
+
+É a **descrição do seu imóvel** em Python: uma linha para cada parede, cômodo, porta, janela e móvel, com as
+medidas em metros.
+
+```python
+iniciar("Exemplo", pe_direito=2.40)
+comodo("Quarto", 3.30, 0, 6.00, 2.90, piso="madeira")
+porta(3.20, 1.90, 3.30, 2.70, abre="L", dobradica="fim")
+cama(4.05, .80, frente="O", larg=1.40, prof=1.90)
+```
+
+- **Quem escreve:** a IA, a partir da ficha, um arquivo para cada imóvel. Para mudar algo, ela altera só as
+  linhas necessárias e gera de novo.
+- **Quem desenha:** os scripts desta skill (`scripts/maquete.py` e os demais), que já vêm no repositório e são
+  os mesmos para qualquer imóvel.
+- **Onde fica:** na pasta do seu projeto, em `entrada/`. Ele não vai para este repositório. O que vem aqui é um
+  exemplo fictício, em [assets/exemplo/apartamento.py](assets/exemplo/apartamento.py).
+
+Cada imóvel tem uma pasta só, com `entrada/`, `saida/` e `orcamento/`.
+
 ## Instalar
 
 Clone direto na pasta de skills do seu agente: o repositório já é a skill.

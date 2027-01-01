@@ -5,10 +5,11 @@ Com a pasta_saida ele acha sozinho a galeria (pasta_saida/publicar) e o modelo (
 Escuta só em 127.0.0.1. Neste computador a página 3D aceita abrir outros arquivos.
 --publico (para usar atrás de um túnel, ver publicar.py) é SOMENTE LEITURA: ninguém envia arquivo.
 Ctrl+C encerra."""
-import atexit, gzip, hashlib, io, json, os, secrets, shutil, signal, sys, tempfile, threading, webbrowser, zipfile
+import atexit, gzip, hashlib, io, json, os, secrets, shutil, signal, sys, tempfile, threading, time, webbrowser, zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from ferramentas import MCP, achar, pasta_temporaria
+from publicar import programa_do
 
 ASSETS = Path(__file__).resolve().parent.parent / "assets"
 TELA = ASSETS / "visualizador"
@@ -17,7 +18,27 @@ LIMITE = 300 * 1024 * 1024
 TIPOS = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
          ".json": "application/json", ".jpg": "image/jpeg", ".glb": "model/gltf-binary"}
 TOKEN = secrets.token_urlsafe(24)
-TEMP = Path(tempfile.mkdtemp(prefix="visita-", dir=pasta_temporaria("solidcraft")))
+
+
+def limpar_sobras(base):
+    """apaga os temporários de servidores que foram encerrados à força. dono.pid diz quem usa cada pasta; as sem
+    esse arquivo são de versões anteriores e só saem depois de um dia paradas"""
+    for pasta in Path(base).glob("visita-*"):
+        try:
+            dono = pasta / "dono.pid"
+            if dono.is_file():
+                if programa_do(int(dono.read_text())):
+                    continue
+            elif time.time() - max(p.stat().st_mtime for p in (pasta, *pasta.iterdir())) < 86400:
+                continue
+            shutil.rmtree(pasta, True)
+        except (OSError, ValueError, SystemExit):
+            pass                                                    # na dúvida, deixa a pasta
+
+
+BASE_TEMP = pasta_temporaria("solidcraft")
+TEMP = Path(tempfile.mkdtemp(prefix="visita-", dir=BASE_TEMP))
+(TEMP / "dono.pid").write_text(str(os.getpid()))
 atexit.register(shutil.rmtree, TEMP, True)
 
 MODELOS = {}            # id -> (caminho do .glb, nome, cômodos)
@@ -241,6 +262,7 @@ def opcao(args, nome):
 
 def main():
     signal.signal(signal.SIGTERM, lambda *a: sys.exit(0))      # apaga os temporários também quando é encerrado
+    limpar_sobras(TEMP.parent)
     args = sys.argv[1:]
     publico, sem_navegador = "--publico" in args, "--sem-navegador" in args
     args = [a for a in args if a not in ("--publico", "--sem-navegador")]

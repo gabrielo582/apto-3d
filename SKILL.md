@@ -47,11 +47,20 @@ ficha (`ficha.json`), na conversa:
 
 ```
 python scripts/onboarding.py --novo <projeto>          cria a ficha em branco
-python scripts/onboarding.py --checar <projeto>/ficha.json   mostra o que falta
+python scripts/onboarding.py --checar <projeto>/entrada/ficha.json   mostra o que falta
 ```
 
 Só desenhe quando o `--checar` passar. Mostre o resumo da ficha (cômodos, área, o que a construtora entrega, o
 que já tem) e peça o sim. Sem ficha, não há orçamento nem planta confiáveis.
+
+**Tudo de um imóvel fica numa pasta só**, criada pelo `--novo`. Não grave arquivos do projeto fora dela:
+
+```
+<projeto>/
+  entrada/     ficha.json, apartamento.py e a planta que a pessoa mandou
+  saida/       plantas, modelo 3D, fotos/ e publicar/ (página e zip)
+  orcamento/   orcamento.json (a lista com os preços)
+```
 
 ## Coletar antes de desenhar
 
@@ -66,10 +75,10 @@ catálogo de móveis estão em `references/descricao.md`.
 ## Gerar
 
 ```
-python scripts/montar.py <projeto>/apartamento.py <projeto>/saida 1
-python scripts/montar.py <projeto>/apartamento.py <projeto>/saida 2
-python scripts/montar.py <projeto>/apartamento.py <projeto>/saida 3 --rapido
-python scripts/montar.py <projeto>/apartamento.py <projeto>/saida 3
+python scripts/montar.py <projeto>/entrada/apartamento.py <projeto>/saida 1
+python scripts/montar.py <projeto>/entrada/apartamento.py <projeto>/saida 2
+python scripts/montar.py <projeto>/entrada/apartamento.py <projeto>/saida 3 --rapido
+python scripts/montar.py <projeto>/entrada/apartamento.py <projeto>/saida 3
 ```
 
 No WSL o render com a placa de vídeo é recusado (já derrubou o WSL em teste): gere as fotos no Windows.
@@ -115,7 +124,7 @@ antes.
 **O que ele chama por baixo**, para quem quiser controlar tudo:
 
 ```
-python scripts/galeria.py <projeto>/saida <projeto>/apartamento.py
+python scripts/galeria.py <projeto>/saida <projeto>/entrada/apartamento.py
 python scripts/servidor.py <projeto>/saida
 ```
 
@@ -142,8 +151,8 @@ descrição). Um item que não está na planta (cafeteira, ferro de passar) só 
 ### 4.1 Levantar a lista
 
 ```
-python scripts/montar.py <projeto>/apartamento.py <projeto>/saida 1
-python scripts/levantamento.py <projeto>/saida/projeto.json <projeto>/orcamento.json
+python scripts/montar.py <projeto>/entrada/apartamento.py <projeto>/saida 1
+python scripts/levantamento.py <projeto>/saida/projeto.json <projeto>/orcamento/orcamento.json
 ```
 
 `levantamento.py` calcula áreas e perdas, conta portas e móveis e estima pontos elétricos e hidráulicos. Cada
@@ -193,7 +202,7 @@ unidade (m², ponto). Sem referência, deixe sem preço em vez de chutar. Orient
 ### 4.4 Somar e entregar
 
 ```
-python scripts/orcamento.py <projeto>/orcamento.json <projeto>/saida
+python scripts/orcamento.py <projeto>/orcamento/orcamento.json <projeto>/saida
 ```
 
 Grava `saida/orcamento/orcamento.md` e `orcamento.csv` (Excel). Ao entregar, diga o total **e o que ele não

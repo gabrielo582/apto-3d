@@ -9,7 +9,8 @@ Esta é a primeira etapa de qualquer projeto novo. Ela junta a planta e os detal
 python scripts/onboarding.py --novo <pasta_do_projeto>
 ```
 
-Cria `<pasta_do_projeto>/ficha.json` em branco, com os campos explicados abaixo. Não sobrescreve uma ficha
+Cria `<pasta_do_projeto>/entrada/ficha.json` em branco, com os campos explicados abaixo, e as pastas `saida/` e `orcamento/`. Guarde em `entrada/`
+também a planta recebida e o `apartamento.py`. Não sobrescreve uma ficha
 que já existe.
 
 ## 2. Conversar com a pessoa, nesta ordem
@@ -45,7 +46,7 @@ se prefere móveis prontos (modulares) ou planejados, prazo, e se quer o link p�
 ## 3. Conferir a ficha
 
 ```
-python scripts/onboarding.py --checar <pasta_do_projeto>/ficha.json
+python scripts/onboarding.py --checar <pasta_do_projeto>/entrada/ficha.json
 ```
 
 Mostra o que falta. Pelo menos estes campos são obrigatórios para desenhar: `planta.origem`, `imovel.tipo`,

@@ -1,5 +1,6 @@
 """Onboarding do imóvel: cria a ficha em branco e confere o que falta antes de desenhar (só Python).
-  python onboarding.py --novo <pasta_do_projeto>        cria ficha.json (não sobrescreve uma existente)
+  python onboarding.py --novo <pasta_do_imovel>         cria a pasta do imóvel com entrada/ficha.json, saida/ e
+                                                        orcamento/ (não sobrescreve uma ficha existente)
   python onboarding.py --checar <ficha.json>            mostra o que falta; sai com 0 se a ficha pode ir ao desenho
 O roteiro de conversa com a pessoa está em references/onboarding.md."""
 import json, sys
@@ -24,10 +25,12 @@ MEDIDAS = ("largura", "comprimento")
 
 def novo(pasta):
     pasta = Path(pasta)
-    pasta.mkdir(parents=True, exist_ok=True)
-    arq = pasta / "ficha.json"
-    if arq.exists():
-        raise SystemExit(f"já existe {arq}: confira ou apague antes de criar outra ficha")
+    arq = pasta / "entrada" / "ficha.json"
+    for existente in (arq, pasta / "ficha.json"):          # a segunda é o lugar usado pelas versões anteriores
+        if existente.exists():
+            raise SystemExit(f"já existe {existente}: confira ou apague antes de criar outra ficha")
+    for nome in ("entrada", "saida", "orcamento"):
+        (pasta / nome).mkdir(parents=True, exist_ok=True)
     arq.write_text(json.dumps(FICHA, ensure_ascii=False, indent=2), encoding="utf-8")
     print("Ficha criada:", arq)
     print("Preencha conversando com a pessoa (references/onboarding.md) e rode --checar.")

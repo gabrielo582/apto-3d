@@ -1,7 +1,8 @@
 """Gera <pasta_saida>/publicar/galeria.html, a página padrão do projeto (abas Fotos, 3D, Orçamento e Anexos,
 com as imagens dentro), e projeto.zip. O visual está em assets/galeria/pagina.html.
 Uso: python galeria.py <pasta_saida> [apartamento.py] [--orcamento lista.json] [--sem-orcamento]
-O orçamento é procurado em <pasta_saida>/orcamento.json e na pasta acima. Use --sem-orcamento antes de criar um
+O orçamento é procurado em orcamento/orcamento.json ao lado da pasta de saída (e, como antes, na própria saída e
+na pasta acima). Use --sem-orcamento antes de criar um
 link público se os valores não devem aparecer."""
 import base64, html, json, os, re, shutil, subprocess, sys, tempfile, zipfile
 from pathlib import Path
@@ -151,7 +152,8 @@ def main(saida, descricao=None, arq_orcamento=None, com_orcamento=True):
         if not arq_orcamento.is_file():
             raise SystemExit(f"não encontrei {arq_orcamento}")
     else:
-        arq_orcamento = next((p for p in (saida / "orcamento.json", saida.parent / "orcamento.json")
+        arq_orcamento = next((p for p in (saida.parent / "orcamento" / "orcamento.json",
+                                           saida / "orcamento.json", saida.parent / "orcamento.json")
                               if p.is_file()), None)
     lista, linhas = ler_orcamento(arq_orcamento) if arq_orcamento else (None, None)
 
