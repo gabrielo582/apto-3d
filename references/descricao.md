@@ -14,7 +14,7 @@ sudoeste do imóvel. Todo retângulo é `(x0, y0, x1, y1)` com `x0 < x1` e `y0 <
 |---|---|
 | `parede(x0,y0,x1,y1)` | bloco de parede (externa ~0,14 de espessura, interna ~0,10) |
 | `comodo(nome, x0,y0,x1,y1, piso=)` | retângulo **interno**, de face a face: daqui saem área e cotas. `piso`: `madeira`, `porcelanato`, `borracha`. Cômodo em L = dois `comodo` |
-| `porta(x0,y0,x1,y1, tipo=, abre=, dobradica=, cor=)` | o retângulo é o vão dentro da parede. `tipo`: `abrir`, `correr`, `vidro`, `sanfona`, `vao`. `abre`: N, S, L, O. `dobradica`: `inicio` (menor x/y) ou `fim` |
+| `porta(x0,y0,x1,y1, tipo=, abre=, dobradica=, cor=)` | o retângulo é o vão dentro da parede. `tipo`: `abrir`, `correr` (trilho na face `abre`, corre para `dobradica`), `vidro`, `sanfona` (`folhas=`), `vao`. `abre`: N, S, L, O. `dobradica`: `inicio` (menor x/y) ou `fim` |
 | `janela(x0,y0,x1,y1, peitoril=0.95, verga=None, folhas=3)` | também dentro da parede |
 | `painel(x0,y0,x1,y1, acabamento)` | lâmina de 5 mm na face da parede: `tijolo`, `azul`, `cimento` (queimado; o mesmo que `cinza`), `azulejo` ou uma cor `#rrggbb` |
 | `guarda_corpo(x0,y0,x1,y1, alt=1.10)` | gradil metálico de varanda em linha reta: corrimão, travessa de baixo e barras verticais |
@@ -34,6 +34,7 @@ Assinatura geral: `movel_x(x, y, frente="S", larg=, prof=)`.
 | `cama` | 1,40 x 1,90 (solteiro 0,90; queen 1,58 x 2,00) |
 | `criado_mudo` | 0,40 x 0,40 |
 | `guarda_roupa`, `armario` (até o teto) | 1,60 x 0,60; `alt=`, `cor=` |
+| `armario_correr` | raso; alterna vão aberto com prateleiras e porta de correr; `modulos=4`, `prateleiras=4`, `cor=` |
 | `armario_aereo` | 1,20 x 0,35; `z0=1.50`, `nome=`; não aparece na planta |
 | `sofa` | 1,60 x 0,85 |
 | `tv` (na parede) | 0,98; `z=0.85` |
@@ -41,7 +42,7 @@ Assinatura geral: `movel_x(x, y, frente="S", larg=, prof=)`.
 | `mesa` | 1,20 x 0,60; `alt=0.75` |
 | `cadeira` | 0,40 x 0,40 |
 | `cadeira_escritorio` | 0,50 x 0,50 |
-| `balcao` | 1,40 x 0,40; bancos do lado oposto à frente |
+| `balcao` | 1,40 x 0,40; bancos do lado oposto à frente; `cor=` (também em `mesa`, `bancada_cozinha` e, com `corpo=`, em `armario_aereo`) |
 | `banqueta(x, y)` | 0,34 |
 | `geladeira` | 0,60 x 0,68 |
 | `bancada_cozinha` | 1,80 x 0,56; `cuba=`, `cooktop=`, `azulejo=` |

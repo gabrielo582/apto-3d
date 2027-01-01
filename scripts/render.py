@@ -162,6 +162,10 @@ def main():
             pendentes = pendentes[:restante]
             restante -= len(pendentes)
         if not pendentes:
+            sc = pasta / f"{nome}.sc"                 # a planta mudou depois do modelo: remonta, mesmo sem foto nova
+            if not sc.is_file() or sc.stat().st_mtime < (pasta / f"{nome}.json").stat().st_mtime:
+                montar_sc(pasta, nome)
+                print("modelo", f"{nome}.sc", "atualizado; as fotos existentes são da versão anterior", flush=True)
             print(f"nada pendente em {nome}", flush=True)
             continue
         dados = json.loads((pasta / f"{nome}.json").read_text(encoding="utf-8"))

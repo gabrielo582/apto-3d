@@ -147,11 +147,12 @@ def painel(x0, y0, x1, y1, acabamento, z1=None):
     P["paineis"].append(((x0, y0, x1, y1), ACABAMENTOS.get(acabamento, acabamento), z1))
 
 
-def porta(x0, y0, x1, y1, tipo="abrir", abre="N", dobradica="inicio", cor=MADEIRA):
+def porta(x0, y0, x1, y1, tipo="abrir", abre="N", dobradica="inicio", cor=None, folhas=8):
     """retângulo do vão dentro da parede. tipo: abrir, correr, vidro, sanfona, vao (sem folha).
-    abre: lado para onde a folha gira. dobradica: "inicio" (menor x ou y) ou "fim"."""
+    abre: lado para onde a folha gira (na de correr, o lado da parede em que fica o trilho).
+    dobradica: "inicio" (menor x ou y) ou "fim" (na de correr, para onde a folha corre). folhas: só na sanfona."""
     P["vaos"].append((x0, y0, x1, y1, 0, P["HP"]))
-    P["portas"].append({"r": (x0, y0, x1, y1), "tipo": tipo, "abre": abre, "dobradica": dobradica, "cor": cor})
+    P["portas"].append({"r": (x0, y0, x1, y1), "tipo": tipo, "abre": abre, "dobradica": dobradica, "cor": cor, "folhas": folhas})
 
 
 def janela(x0, y0, x1, y1, peitoril=.95, verga=None, folhas=3):
@@ -301,10 +302,48 @@ def _arquitetura():
             for u in (a, (a + b) / 2 - .015, b - .03):
                 folha(u, u + .03, .02, 0, HP, PRETO)
         elif d["tipo"] == "sanfona":
-            for k in range(8):
-                folha(a + (b - a) * k / 8 + .003, a + (b - a) * (k + 1) / 8 - .003, .01, .02, HP - .02, OFFWHITE)
+            n = max(2, int(d.get("folhas") or 8))
+            meia = (y1 - y0 if deitada else x1 - x0) / 2
+            for k in range(n):                                  # folhas alternadas, como a sanfona dobra
+                u0, u1 = a + (b - a) * k / n + .004, a + (b - a) * (k + 1) / n - .004
+                desvio = .014 if k % 2 else -.014
+                if deitada:
+                    box(u0, c + desvio - .012, .02, u1, c + desvio + .012, HP - .02, d["cor"] or OFFWHITE)
+                else:
+                    box(c + desvio - .012, u0, .02, c + desvio + .012, u1, HP - .02, d["cor"] or OFFWHITE)
+            folha(a, b, min(meia, .03), HP - .02, HP, PRETO)    # trilho de cima
+        elif d["tipo"] == "correr":
+            _porta_de_correr(d, deitada)
         else:
-            folha(a, b, .02, 0, HP, d["cor"])
+            folha(a, b, .02, 0, HP, d["cor"] or MADEIRA)
+
+
+def _porta_de_correr(d, deitada):
+    """folha por fora da parede, maior que o vão, pendurada num trilho que segue para o lado onde ela corre"""
+    x0, y0, x1, y1 = d["r"]
+    HP = P["HP"]
+    a, b = (x0, x1) if deitada else (y0, y1)
+    menor = d["abre"] in ("S", "O")                          # face de menor y (parede deitada) ou menor x
+    face = (y0 if menor else y1) if deitada else (x0 if menor else x1)
+    fora = -1 if menor else 1
+
+    def peca(u0, u1, v0, v1, za, zb, cor):                   # v = distância da face da parede para fora
+        p, q = sorted((face + fora * v0, face + fora * v1))
+        if deitada:
+            box(u0, p, za, u1, q, zb, cor)
+        else:
+            box(p, u0, za, q, u1, zb, cor)
+    cor = d["cor"] or MADEIRA
+    peca(a - .03, b + .03, .008, .045, .012, HP + .03, cor)
+    para_fim = d["dobradica"] == "fim"
+    curso = (b - a)
+    peca(a - .04 if para_fim else a - .04 - curso, b + .04 + curso if para_fim else b + .04,
+         0, .03, HP + .05, HP + .09, PRETO)
+    for u in (a + .08, b - .12):                             # roldanas
+        peca(u, u + .04, .045, .052, HP - .06, HP + .08, PRETO)
+    puxador = a + .06 if para_fim else b - .085
+    peca(puxador, puxador + .025, .045, .075, .90, 1.25, PRETO)
+    peca(puxador, puxador + .025, -.004, .008, .90, 1.25, PRETO)
 
 
 # ------------------------------------------------------------------ catálogo de móveis
@@ -357,13 +396,35 @@ def armario(x, y, frente="S", larg=1.60, prof=.60, alt=None, cor=CASTANHO, rotul
             _portas_de_frente(larg, 1.785, alt - .005, cor, 1.86)
 
 
+def armario_correr(x, y, frente="S", larg=1.90, prof=.18, alt=None, cor=CASTANHO, modulos=4, prateleiras=4,
+                   rotulo="ARMÁRIO", nome="Armario"):
+    """armário raso que alterna um vão de prateleiras aberto e um com porta de correr, que abre para o vão ao lado"""
+    alt = P["H"] if alt is None else alt
+    w = larg / modulos
+    with movel(nome, x, y, larg, prof, frente, rotulo):
+        box(0, .03, 0, larg, prof, .08, PRETO)
+        box(0, prof - .012, .08, larg, prof, alt, cor)                          # fundo
+        for k in range(modulos + 1):                                            # divisórias
+            u = min(max(k * w - .009, 0), larg - .018)
+            box(u, .026, .08, u + .018, prof - .012, alt, cor)
+        for k in range(prateleiras + 2):                                        # base, prateleiras e tampo
+            z = .08 + (alt - .08 - .022) * k / (prateleiras + 1)
+            box(0, .026, z, larg, prof - .012, z + .022, cor)
+        for z in (.08, alt - .02):                                              # trilhos
+            box(0, 0, z, larg, .026, z + .02, PRETO)
+        for k in range(1, modulos, 2):
+            box(k * w - .012, .004, .10, (k + 1) * w, .022, alt - .02, cor)
+            u = k * w + .03
+            box(u, -.008, .95, u + .016, .004, 1.30, PRETO)
+
+
 def guarda_roupa(x, y, frente="S", larg=1.60, prof=.60, alt=None, cor=MADEIRA, rotulo="GUARDA-ROUPA"):
     armario(x, y, frente, larg, prof, alt, cor, rotulo, "Guarda-roupa")
 
 
-def armario_aereo(x, y, frente="S", larg=1.20, prof=.35, z0=1.50, cor=MAD_CLARA, nome="Armario aereo"):
+def armario_aereo(x, y, frente="S", larg=1.20, prof=.35, z0=1.50, cor=MAD_CLARA, nome="Armario aereo", corpo=OFFWHITE):
     with movel(nome, x, y, larg, prof, frente, ""):
-        box(0, .018, z0, larg, prof, P["H"], OFFWHITE)
+        box(0, .018, z0, larg, prof, P["H"], corpo)
         _portas_de_frente(larg, z0 + .005, P["H"] - .005, cor, z0 + .05)
 
 
@@ -407,9 +468,9 @@ def tapete(x, y, larg=1.60, prof=1.20):
         arred(0, 0, 0, larg, prof, .012, TAPETE, .005)
 
 
-def mesa(x, y, frente="S", larg=1.20, prof=.60, alt=.75, rotulo="MESA"):
+def mesa(x, y, frente="S", larg=1.20, prof=.60, alt=.75, rotulo="MESA", cor=MADEIRA):
     with movel("Mesa", x, y, larg, prof, frente, rotulo):
-        box(0, 0, alt - .03, larg, prof, alt, MADEIRA)
+        box(0, 0, alt - .03, larg, prof, alt, cor)
         for px in (.06, larg - .06):
             for py in (.05, prof - .05):
                 cil((px, py, 0), (px, py, alt - .03), .04, PRETO)
@@ -440,17 +501,17 @@ def cadeira_escritorio(x, y, frente="S", rotulo="CADEIRA"):
         arred(.04, .44, .60, .46, .50, 1.05, ESTOFADO, .025)
 
 
-def balcao(x, y, frente="S", larg=1.40, prof=.40, alt=1.05, rotulo="BALCÃO"):
+def balcao(x, y, frente="S", larg=1.40, prof=.40, alt=1.05, rotulo="BALCÃO", cor=None):
     """o lado ripado é o fundo; os bancos ficam do lado do fundo"""
     with movel("Balcao", x, y, larg, prof, frente, rotulo):
-        box(0, 0, alt - .04, larg, prof, alt, MADEIRA)
+        box(0, 0, alt - .04, larg, prof, alt, cor or MADEIRA)
         for px in (.02, larg - .055):
             for py in (.01, prof - .045):
                 box(px, py, 0, px + .035, py + .035, alt - .04, PRETO)
-        box(.055, prof - .03, .10, larg - .055, prof - .01, alt - .08, GRAFITE)
+        box(.055, prof - .03, .10, larg - .055, prof - .01, alt - .08, cor or GRAFITE)
         u = .07
         while u < larg - .06:
-            cil((u, prof - .033, .10), (u, prof - .033, alt - .08), .022, GRAFITE)
+            cil((u, prof - .033, .10), (u, prof - .033, alt - .08), .022, cor or GRAFITE)
             u += .055
 
 
@@ -471,15 +532,15 @@ def geladeira(x, y, frente="S", larg=.60, prof=.68, alt=1.70):
             cil((larg - .06, .006, z0), (larg - .06, .006, z1), .012, ACO)
 
 
-def bancada_cozinha(x, y, frente="S", larg=1.80, prof=.56, cuba=True, cooktop=True, azulejo=True):
+def bancada_cozinha(x, y, frente="S", larg=1.80, prof=.56, cuba=True, cooktop=True, azulejo=True, cor=None):
     """cuba à esquerda e cooktop à direita, olhando de frente"""
     with movel("Bancada", x, y, larg, prof, frente, "BANCADA"):
         box(0, .05, 0, larg, prof - .02, .10, PRETO)
-        box(0, .02, .10, larg, prof, .86, GRAFITE)
+        box(0, .02, .10, larg, prof, .86, cor or GRAFITE)
         n = max(1, round(larg / .47))
         for k in range(n):
             a = k * larg / n
-            box(a + .004, 0, .11, a + larg / n - .004, .02, .855, "#54575d")
+            box(a + .004, 0, .11, a + larg / n - .004, .02, .855, cor or "#54575d")
             box(a + larg / n / 2 - .1, -.022, .77, a + larg / n / 2 + .1, 0, .785, INOX)
         box(0, 0, .87, larg, prof, .90, GRANITO)
         box(0, prof - .012, .90, larg, prof, .98, GRANITO)

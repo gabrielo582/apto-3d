@@ -231,3 +231,8 @@ Código desta skill sob a [licença MIT](LICENSE). O Three.js, incluído em
 distribuídos aqui.
 
 O estilo do editor é gerado com [Tailwind CSS](https://tailwindcss.com) e [daisyUI](https://daisyui.com), ambos MIT. O CSS já vai compilado.
+
+## Mapa dos itens
+
+A aba Fotos traz uma vista aérea em que cada móvel e aparelho tem um código (P01, P02...). O mesmo código aparece no
+orçamento: passe o mouse ou toque nele para ver onde a peça fica. Os códigos vão junto no modelo compartilhado.

@@ -56,6 +56,13 @@
   ul.anexos a { display:flex; justify-content:space-between; gap:12px; background:var(--cartao);
     border:1px solid var(--borda); border-radius:10px; padding:13px; margin-bottom:8px; text-decoration:none; }
   ul.anexos small { color:var(--fraco); white-space:nowrap; }
+  #mapa svg { width:100%; height:auto; max-height:85vh; display:block; border-radius:10px; }
+  .chip { font:700 12px system-ui; background:var(--cartao); color:var(--cor); border:1px solid var(--cor);
+    border-radius:6px; padding:2px 6px; margin:4px 4px 0 0; cursor:pointer; }
+  .legenda-pecas { list-style:none; display:grid; gap:6px; grid-template-columns:repeat(auto-fill, minmax(280px, 1fr)); font-size:14px; }
+  #pista { position:fixed; z-index:50; width:min(460px, 94vw); background:var(--cartao); border:2px solid var(--cor);
+    border-radius:10px; padding:6px; pointer-events:none; box-shadow:0 8px 30px #000a; margin:0; inset:auto; overflow:visible; }
+  #pista svg { width:100%; height:auto; max-height:70vh; display:block; }
   @media (max-width:640px) {
     .grade { grid-template-columns:1fr; }
     thead { display:none; }
@@ -135,6 +142,62 @@
   $('prox').onclick = () => mostrar(atual + 1);
   $('fechar').onclick = () => $('visor').close();
   $('visor').addEventListener('keydown', e => { if (e.key === 'ArrowLeft') mostrar(atual - 1); if (e.key === 'ArrowRight') mostrar(atual + 1); });
+  // qualquer elemento com data-pecas="P01 P02" (inclusive os do editor) mostra onde as peças ficam
+  const mapa = document.querySelector('#mapa svg');
+  let pista = null, fixo = null;
+  const acender = (svg, codigos) => svg.querySelectorAll('.peca').forEach(g => {
+    const sim = codigos.includes(g.dataset.cod);
+    g.classList.toggle('ativa', sim);
+    if (sim) g.parentNode.append(g);
+  });
+  const fechar = () => { pista?.remove(); pista = fixo = null; if (mapa) acender(mapa, []); };
+  function mostrarPecas(alvo) {
+    if (!mapa) return;
+    const codigos = alvo.dataset.pecas.split(' ');
+    if (!$('fotos').hidden && alvo.closest('#fotos')) return acender(mapa, codigos);   // o mapa já está na tela
+    pista?.remove();
+    pista = document.createElement('div');
+    pista.id = 'pista';
+    pista.popover = 'manual';                                 // fica acima até das janelas do editor
+    const copia = mapa.cloneNode(true);
+    pista.append(copia);
+    document.body.append(pista);
+    pista.showPopover?.();
+    acender(copia, codigos);
+    const r = alvo.getBoundingClientRect(), p = pista.getBoundingClientRect();
+    pista.style.left = Math.max(8, Math.min(r.left, document.documentElement.clientWidth - p.width - 8)) + 'px';
+    pista.style.top = (r.bottom + p.height + 8 < innerHeight ? r.bottom + 8 : Math.max(8, r.top - p.height - 8)) + 'px';
+  }
+  const marcado = ev => ev.composedPath().find(n => n.dataset?.pecas);
+  for (const tipo of ['pointerover', 'focusin']) {
+    document.addEventListener(tipo, ev => { const a = marcado(ev); if (a && !fixo && ev.pointerType !== 'touch') mostrarPecas(a); });
+  }
+  for (const tipo of ['pointerout', 'focusout']) document.addEventListener(tipo, ev => { if (marcado(ev) && !fixo) fechar(); });
+  document.addEventListener('click', ev => {
+    const a = marcado(ev);
+    if (!a || a.tagName !== 'BUTTON') return fechar();         // nas listas de marcar, o clique marca a caixa
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (fixo === a) return fechar();
+    fechar();
+    fixo = a;
+    mostrarPecas(a);
+  }, true);
+  addEventListener('keydown', ev => { if (ev.key === 'Escape') fechar(); });
+  addEventListener('scroll', () => { if (pista) fechar(); }, { passive: true });
+  if ($('mapa-png')) $('mapa-png').onclick = () => {
+    const copia = mapa.cloneNode(true);
+    acender(copia, []);
+    const im = new Image();
+    im.onload = () => {
+      const t = document.createElement('canvas');
+      t.width = im.width; t.height = im.height;
+      t.getContext('2d').drawImage(im, 0, 0);
+      const a = document.createElement('a');
+      a.href = t.toDataURL('image/png'); a.download = 'mapa_dos_itens.png'; a.click();
+    };
+    im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(copia));
+  };
   // anexos que são a mesma imagem da aba Fotos: reaproveita, para não embutir duas vezes
   document.querySelectorAll('a[data-imagem]').forEach(a => {
     const im = imagens.find(x => x.dataset.nome === a.dataset.imagem);

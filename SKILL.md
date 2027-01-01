@@ -344,3 +344,13 @@ python scripts/servidor.py <versao>/saida --publico
 ```
 cloudflared tunnel --no-autoupdate --url http://127.0.0.1:8765
 ```
+
+## Códigos dos móveis na planta
+
+Cada móvel e aparelho desenhado tem um código (P01, P02...) guardado em `dados.db` (tabelas `peca` e `item_peca`).
+O `levantamento.py` e o `galeria.py` criam e mantêm os códigos e ligam cada item do orçamento às peças que o
+geraram; o código acompanha a peça quando ela muda de lugar. A aba Fotos mostra a vista aérea com os códigos
+(`saida/mapa_dos_itens.svg`, que também vai no zip) e o orçamento destaca a peça ao passar o mouse ou tocar.
+Use o código ao conversar com a pessoa ("a P24, mesa do escritório"). Para itens que não vieram da planta, a pessoa
+liga pelo botão "Ligar à planta". A vista usa `fotos/geral_topo.png`: depois de mudar a planta, gere essa foto de
+novo com `render.py <saida> geral_topo --refazer`.

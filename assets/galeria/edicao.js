@@ -348,6 +348,26 @@
     return d;
   }
 
+  // os códigos da planta: passar o mouse ou tocar mostra onde fica (quem desenha é a página)
+  const chip = codigo => el('button', { type: 'button', 'data-pecas': codigo,
+    title: dados.pecas.find(p => p.codigo === codigo)?.rotulo || codigo,
+    style: 'position:relative;z-index:2;font:700 12px system-ui;color:var(--cor);border:1px solid var(--cor);border-radius:6px;padding:1px 6px;cursor:pointer' }, codigo);
+
+  function formPecas(item) {
+    const marcadas = new Set(item.pecas);
+    const caixas = dados.pecas.map(p => {
+      const caixa = el('input', { type: 'checkbox', class: 'checkbox checkbox-sm', value: p.codigo });
+      caixa.checked = marcadas.has(p.codigo);
+      return el('label', { class: 'flex items-center gap-2 py-1 text-sm', 'data-pecas': p.codigo }, caixa, el('b', {}, p.codigo), p.rotulo);
+    });
+    const enviar = async codigos => { modal.close(); await fazer({ acao: 'ligar_pecas', item: item.id, codigos }, 'Ligação salva.'); };
+    const lista = el('div', { class: 'max-h-80 overflow-y-auto' }, caixas);
+    abrirModal('Onde fica na planta', `Marque as peças que são "${item.nome}".`, lista,
+      el('div', { class: 'mt-3 flex flex-wrap gap-2' },
+        botao('Salvar', () => enviar([...lista.querySelectorAll('input:checked')].map(c => c.value)), 'btn btn-sm btn-primary'),
+        botao('Voltar ao automático', () => enviar(null), 'btn btn-sm btn-ghost')));
+  }
+
   function subcategoria(item) {
     const fora = item.removido || item.fora_da_planta;
     const escolhido = item.produtos.some(p => p.escolhido);
@@ -359,6 +379,7 @@
     return dobra('i' + item.id, fora ? 'collapse collapse-arrow border border-base-300 bg-base-100 opacity-60' : 'collapse collapse-arrow border border-base-300 bg-base-100',
       el('div', { class: 'flex flex-wrap items-center gap-2' },
         el('span', { class: 'min-w-0 flex-1 basis-full break-words font-medium sm:basis-0' }, item.nome),
+        item.pecas.map(chip),
         el('span', { class: 'text-xs opacity-60' }, `${qtdTexto(item.quantidade)} ${item.unidade}`),
         estado,
         el('span', { class: 'font-semibold tabular-nums text-primary' }, fora ? 'fora do total' : faixa(item.total_min, item.total_max))),
@@ -369,6 +390,7 @@
         !fora && !servico && botao('Cadastrar produto novo', () => formProduto(null, item)),
         !fora && servico && botao('Estimativa', () => formEstimativa(item)),
         botao('Editar', () => formItem(item)),
+        dados.pecas.length > 0 && botao('Ligar à planta', () => formPecas(item), 'btn btn-sm btn-ghost'),
         fora ? botao('Voltar para a lista', () => fazer({ acao: 'restaurar', item: item.id }))
              : botao('Remover', () => fazer({ acao: 'remover', item: item.id }, 'Removido. Dá para trazer de volta.'), 'btn btn-sm btn-ghost text-error')),
       item.produtos.length ? el('div', { class: 'grid gap-2 lg:grid-cols-2' }, item.produtos.map(p => opcao(item, p)))

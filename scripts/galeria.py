@@ -8,6 +8,7 @@ from pathlib import Path
 
 import banco
 import modelo
+import pecas
 import seguranca
 import orcamento
 
@@ -77,7 +78,11 @@ def faixa(lo, hi):
     return orcamento.reais(lo) if lo == hi else f"{orcamento.reais(lo)} a {orcamento.reais(hi)}"
 
 
-def aba_orcamento(linhas, categorias=None):
+def chips(codigos):
+    return "".join(f'<button type="button" class="chip" data-pecas="{e(c)}">{e(c)}</button>' for c in codigos)
+
+
+def aba_orcamento(linhas, categorias=None, codigos=()):
     if linhas is None:
         return ('<p class="nota">Ainda não há orçamento para este projeto. Peça à IA: "faça o orçamento deste '
                 'imóvel" (etapa 4 da skill).</p>')
@@ -104,7 +109,9 @@ def aba_orcamento(linhas, categorias=None):
                       '<th>Valor</th></tr></thead><tbody>')
         for l in ls:
             inclui = "".join(f'<small>{e(s["nome"])}: {s["quantidade"]:g} {e(s["unidade"])}</small>' for s in l["servicos"])
-            partes.append(f'<tr class="{"sem" if l["total_min"] is None else ""}"><td>{e(l["nome"])}{inclui}</td>'
+            onde = dict(codigos).get((l["categoria"], l["nome"]), [])
+            partes.append(f'<tr class="{"sem" if l["total_min"] is None else ""}"><td>{e(l["nome"])}{inclui}'
+                          f'{"<div>" + chips(onde) + "</div>" if onde else ""}</td>'
                           f'<td class="n" data-r="Qtd.">{e(str(l["quantidade"]))} {e(l["unidade"])}</td>'
                           f'<td class="n" data-r="Valor">{e(faixa(l["total_min"], l["total_max"]))}</td></tr>')
         partes.append(f'</tbody><tfoot><tr><td colspan="2">Total de {e(nome)}{aviso}</td>'
@@ -137,6 +144,15 @@ def main(saida, descricao=None, arq_orcamento=None, com_orcamento=True, destino=
     fotos = sorted((saida / "fotos").glob("*.png"), key=lambda f: (not f.stem.startswith("geral"), f.stem))
     if not plantas and not fotos and not vazia:          # vazia: projeto novo, só com preferências e orçamento
         raise SystemExit("nada para publicar: rode montar.py antes")
+    dados = json.loads((saida / "projeto.json").read_text(encoding="utf-8")) if (saida / "projeto.json").is_file() else {}
+    pecas_da_planta = []
+    if dados.get("moveis"):
+        pasta, versao = banco.localizar(saida)
+        if (pasta / banco.NOME).is_file():
+            with banco.abrir(pasta) as con:
+                pecas_da_planta = pecas.sincronizar(con, versao, dados)
+        else:
+            pecas_da_planta = [{**p, "codigo": f"P{i:02d}"} for i, p in enumerate(pecas.da_planta(dados), 1)]
     lista = linhas = None
     if com_orcamento and arq_orcamento:
         arq_orcamento = Path(arq_orcamento).resolve()
@@ -155,10 +171,20 @@ def main(saida, descricao=None, arq_orcamento=None, com_orcamento=True, destino=
             planilhas = [tmp / "orcamento.csv", tmp / "orcamento.md"]
         dxfs = [p.with_suffix(".dxf") for p in plantas if p.with_suffix(".dxf").is_file()]
 
+        vista, mapa_svg = saida / "fotos" / "geral_topo.png", ""
+        if pecas_da_planta:
+            foto = (jpg(vista, tmp / "vista_mapa.jpg"), vista) if vista.is_file() else None
+            if foto and vista.stat().st_mtime < (saida / "projeto.json").stat().st_mtime - 60:
+                print("aviso: a foto de cima é mais antiga que a planta; gere de novo (render.py <saida> geral_topo --refazer)")
+            mapa_svg = pecas.mapa(dados, pecas_da_planta, foto)
+            (saida / "mapa_dos_itens.svg").write_text(pecas.mapa(dados, pecas_da_planta, foto, legenda=True), encoding="utf-8")
+
         # o zip leva só o que o fluxo gerou (e a descrição), nunca a pasta inteira de quem pediu
         exportado = modelo.exportar(saida, nome, lista, linhas, com_preferencias)
         itens = plantas + dxfs + fotos + planilhas
         itens += [saida / f for f in ("projeto.json", "projeto.sc", "maquete.sc")]
+        if mapa_svg:
+            itens.append(saida / "mapa_dos_itens.svg")
 
         with zipfile.ZipFile(pub / "projeto.zip", "w", zipfile.ZIP_DEFLATED) as z:
             for f in itens:
@@ -172,6 +198,12 @@ def main(saida, descricao=None, arq_orcamento=None, com_orcamento=True, destino=
 
         corpo = [] if plantas or fotos else ['<!--vazia--><p class="nota">Ainda não há plantas nem fotos. Comece pela '
                                              'aba <a href="#preferencias">Preferências</a>.</p>']
+        if mapa_svg:
+            corpo.append('<h2>Mapa dos itens</h2><p class="nota">Cada móvel e aparelho tem um código, o mesmo que aparece '
+                         'no orçamento. Passe o mouse ou toque para ver onde fica.</p>'
+                         f'<div id="mapa">{mapa_svg}</div><p class="barra"><button type="button" class="botao" id="mapa-png">'
+                         'Baixar esta vista</button></p><ul class="legenda-pecas">'
+                         + "".join(f'<li>{chips([p["codigo"]])} {e(pecas.rotulo(p))}</li>' for p in pecas_da_planta) + "</ul>")
         if plantas:
             corpo.append('<h2>Plantas</h2><div class="grade">')
             corpo += [figura(f, f, "planta") for f in plantas]
@@ -211,7 +243,9 @@ def main(saida, descricao=None, arq_orcamento=None, com_orcamento=True, destino=
             anexos += ['<h2>Orçamento</h2><ul class="anexos">', arquivo("Planilha para o Excel (CSV)", planilhas[0]),
                        arquivo("Resumo (Markdown)", planilhas[1]), "</ul>"]
 
-        partes = {"__TITULO__": e(nome), "__FOTOS__": "".join(corpo), "__ORCAMENTO__": aba_orcamento(linhas, (lista or {}).get("categorias")),
+        codigos = {(l["categoria"], l["nome"]): o["pecas"] for o, l in zip((lista or {}).get("itens", []), linhas or []) if o.get("pecas")}
+        partes = {"__TITULO__": e(nome), "__FOTOS__": "".join(corpo),
+                  "__ORCAMENTO__": aba_orcamento(linhas, (lista or {}).get("categorias"), codigos),
                   "__ANEXOS__": "".join(anexos)}
         # uma passada só: um texto do projeto que contenha "__ANEXOS__" não é substituído de novo
         pagina = re.sub("|".join(partes), lambda m: partes[m[0]], PAGINA.read_text(encoding="utf-8"))

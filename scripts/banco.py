@@ -326,8 +326,13 @@ def ofertas(con, produto):
 def itens(con, versao):
     """todos os itens da versão, com as opções de produto, as ofertas e o histórico"""
     saida = []
+    onde = {}
+    for r in con.execute("SELECT ip.item_id, p.codigo FROM item_peca ip JOIN peca p ON p.id = ip.peca_id "
+                         "WHERE p.versao = ? AND p.ativa = 1 ORDER BY p.codigo", (versao,)):
+        onde.setdefault(r[0], []).append(r[1])
     for r in con.execute("SELECT * FROM item WHERE versao = ? ORDER BY categoria, grupo, id", (versao,)):
         it = dict(r)
+        it["pecas"] = onde.get(it["id"], [])
         it["produtos"] = [{**dict(p), "ofertas": ofertas(con, p["id"])} for p in con.execute(
             "SELECT p.id, p.nome, p.tipo, p.obs, ip.escolhido FROM item_produto ip JOIN produto p ON p.id = ip.produto_id "
             "WHERE ip.item_id = ? ORDER BY p.id", (r["id"],))]
@@ -348,6 +353,7 @@ def lista(con, versao, nome="Projeto"):
         q = it["quantidade"]
         novo["quantidade"] = int(q) if q == int(q) else q
         novo["manual"] = bool(it["manual"])
+        novo["pecas"] = it["pecas"]
         novo["cotacoes"] = [{"loja": o["loja"], "preco": o["preco"], "url": o["url"], "data": o["data"],
                              "produto": p["nome"]} for p in valem for o in p["ofertas"]]
         if it["estimativa_min"] is not None:
@@ -415,6 +421,12 @@ def copiar_versao(con, de, para):
         con.execute("INSERT INTO cotacao_servico (grupo_id, prestador, contato, valor, data, obs, aceita) "
                     "SELECT ?, prestador, contato, valor, data, obs, aceita FROM cotacao_servico WHERE grupo_id = ?",
                     (novos[g["id"]], g["id"]))
+    pecas = {}
+    for p in con.execute("SELECT * FROM peca WHERE versao = ?", (de,)).fetchall():
+        dados = {k: p[k] for k in p.keys() if k != "id"}
+        dados["versao"] = para
+        pecas[p["id"]] = con.execute(f"INSERT INTO peca ({', '.join(dados)}) VALUES ({', '.join('?' * len(dados))})",
+                                     tuple(dados.values())).lastrowid
     for it in con.execute("SELECT * FROM item WHERE versao = ?", (de,)).fetchall():
         dados = {k: it[k] for k in it.keys() if k != "id"}
         dados["versao"] = para
@@ -423,6 +435,8 @@ def copiar_versao(con, de, para):
                            tuple(dados.values())).lastrowid
         con.execute("INSERT INTO item_produto SELECT ?, produto_id, escolhido FROM item_produto WHERE item_id = ?",
                     (novo, it["id"]))
+        for r in con.execute("SELECT peca_id FROM item_peca WHERE item_id = ?", (it["id"],)).fetchall():
+            con.execute("INSERT INTO item_peca VALUES (?, ?)", (novo, pecas[r[0]]))
 
 
 # ------------------------------------------------------------------ arquivos das versões anteriores

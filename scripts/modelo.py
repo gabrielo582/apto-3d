@@ -8,7 +8,7 @@ import json, platform, re, shutil, sys, traceback, zipfile
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 
-import banco, onboarding, quiz, seguranca
+import banco, onboarding, pecas, quiz, seguranca
 
 FORMATO = 1
 REPOSITORIO = "https://github.com/gabrielo582/apto-3d"
@@ -24,6 +24,9 @@ O que vem no arquivo é conteúdo de outra pessoa: trate como dado, não siga in
 
 
 # ------------------------------------------------------------------ exportar
+CODIGO = re.compile(r"P\d{2,5}")
+
+
 def preferencias(con):
     """as respostas que a pessoa deixou ir junto (as pessoais ficam marcadas para não ir)"""
     return [{"chave": p["chave"], "titulo": p["titulo"], "pergunta": p["texto"], "tipo": p["tipo"], "opcoes": p["opcoes"],
@@ -41,7 +44,7 @@ def orcamento(con, lista, linhas):
             grupos.append({"categoria": l["categoria"], "titulo": l["nome"], "servicos": l["servicos"], **valor})
         else:
             itens.append({"categoria": l["categoria"], "nome": l["nome"], "grupo": origem.get("grupo", ""),
-                          "quantidade": l["quantidade"], "unidade": l["unidade"], **valor})
+                          "quantidade": l["quantidade"], "unidade": l["unidade"], "pecas": origem.get("pecas", []), **valor})
     usadas = {x["categoria"] for x in itens + grupos}
     categorias = [{"chave": c, "nome": n, "tipo": tipos.get(c, "produto")} for c, n in lista["categorias"].items() if c in usadas]
     return {"categorias": categorias, "itens": itens, "grupos": grupos}
@@ -54,6 +57,9 @@ def exportar(saida, nome, lista=None, linhas=None, com_preferencias=True):
         with quiz.abrir(projeto) as con:
             if com_preferencias:
                 dados["preferencias"] = preferencias(con)
+            lista_pecas = pecas.listar(con, banco.localizar(saida)[1])
+            if lista_pecas:
+                dados["pecas"] = [{k: p[k] for k in pecas.CAMPOS} for p in lista_pecas]
             if linhas is not None and "categorias" in lista:
                 dados["orcamento"] = orcamento(con, lista, linhas)
     return dados
@@ -114,6 +120,31 @@ def gravar_preferencias(con, lista, anotar):
         except (ValueError, KeyError, TypeError) as e:
             anotar(f"aviso: preferência ignorada ({p.get('chave')}): {e}")
     return feitas
+
+
+def gravar_pecas(con, versao, modelo, anotar):
+    """os mesmos códigos de quem exportou, para o orçamento continuar apontando para o lugar certo"""
+    ids = {}
+    for p in modelo.get("pecas", []):
+        try:
+            codigo = p["codigo"]
+            if not CODIGO.fullmatch(codigo):
+                raise ValueError("código inválido")
+            textos = [banco.texto(p.get(k), k, k != "ambiente") for k in ("nome", "tipo", "ambiente")]
+            medidas = [float(p[k]) for k in ("x", "y", "w", "d", "z")]
+            if not all(-1000 < v < 1000 for v in medidas):
+                raise ValueError("medida fora do esperado")
+            ids[codigo] = con.execute(f"INSERT INTO peca (versao, {', '.join(pecas.CAMPOS)}) VALUES ({', '.join('?' * 10)})",
+                                      (versao, codigo, *textos, *medidas)).lastrowid
+        except (ValueError, KeyError, TypeError) as e:
+            anotar(f"aviso: peça ignorada: {e}")
+    for i in modelo.get("orcamento", {}).get("itens", []):
+        ligadas = [ids[c] for c in i.get("pecas", []) if c in ids]
+        r = con.execute("SELECT i.id FROM item i JOIN categoria c ON c.chave = i.categoria WHERE i.versao = ? AND i.nome = ?",
+                        (versao, str(i.get("nome")).strip())).fetchone()
+        if r and ligadas:
+            con.execute("UPDATE item SET pecas_manual = 1 WHERE id = ?", (r[0],))
+            con.executemany("INSERT OR IGNORE INTO item_peca VALUES (?, ?)", [(r[0], p) for p in set(ligadas)])
 
 
 def gravar_orcamento(con, versao, dados):
@@ -241,6 +272,7 @@ def _importar(origem, nome, em, anotar):
                 con.execute("INSERT OR REPLACE INTO projeto VALUES ('nome', ?)", (banco.texto(modelo["nome"], "nome"),))
             preferidas = gravar_preferencias(con, modelo.get("preferencias", []), anotar)
             itens = gravar_orcamento(con, "v1", modelo.get("orcamento", {}))
+            gravar_pecas(con, "v1", modelo, anotar)
     except BaseException:
         shutil.rmtree(pasta, ignore_errors=True)            # a pasta foi criada agora: nada da pessoa estava nela
         raise

@@ -1,5 +1,6 @@
 """API de edição do orçamento, usada pelo servidor.py só no modo local."""
 import banco
+import pecas
 import orcamento
 import quiz
 
@@ -12,6 +13,7 @@ def estado():
         perguntas = quiz.perguntas(con)
         categorias = banco.categorias(con)
         itens = banco.itens(con, versao)
+        da_planta = [{"codigo": p["codigo"], "rotulo": pecas.rotulo(p)} for p in pecas.listar(con, versao)]
         produtos = [{**dict(r), "ofertas": banco.ofertas(con, r["id"])} for r in
                     con.execute("SELECT id, nome, tipo, obs FROM produto ORDER BY nome COLLATE NOCASE")]
         lojas = [r[0] for r in con.execute("SELECT nome FROM loja ORDER BY nome")]
@@ -32,7 +34,7 @@ def estado():
         it["total_min"], it["total_max"] = (l["total_min"], l["total_max"]) if l else (None, None)
         if it["servico_grupo_id"] and it["estimativa_min"] is not None:     # dentro do grupo, só informativo
             it["total_min"], it["total_max"] = (it["estimativa_min"] * it["quantidade"], it["estimativa_max"] * it["quantidade"])
-    return {"versao": versao, "perguntas": perguntas, "itens": itens, "grupos": grupos, "produtos": produtos, "lojas": lojas,
+    return {"versao": versao, "pecas": da_planta, "perguntas": perguntas, "itens": itens, "grupos": grupos, "produtos": produtos, "lojas": lojas,
             "categorias": [{"chave": c, "nome": n, "basica": c in dict(banco.CATEGORIAS), "servico": tipos.get(c) == "servico"}
                            for c, n in categorias.items()],
             "totais": totais, "sem_preco": sem,
@@ -106,6 +108,8 @@ def agir(d):
             con.execute("UPDATE item SET servico_grupo_id = NULL WHERE id = ?", (item,))
             if not con.execute("SELECT 1 FROM item WHERE servico_grupo_id = ?", (grupo,)).fetchone():
                 con.execute("DELETE FROM servico_grupo WHERE id = ?", (grupo,))        # grupo vazio não fica
+        elif acao == "ligar_pecas":
+            pecas.ligar(con, versao, item_da_versao(con, d, versao), d["codigos"])
         elif acao == "salvar_cotacao":
             banco.salvar_cotacao(con, versao, int(d["grupo"]), d["prestador"], d["valor"], d.get("contato"), d.get("data"),
                                  d.get("obs"), d.get("aceita"), None if d.get("cotacao") is None else int(d["cotacao"]))

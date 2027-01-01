@@ -355,7 +355,7 @@ def portas(dados, L):
                   "planta: porta de correr", "porta de correr madeira trilho aparente kit")
         elif d["tipo"] == "sanfona":
             L.add("materiais", "Portas", f"Porta sanfonada ({larg:.2f} m)", 1, "un", "planta: porta sanfonada",
-                  f"porta sanfonada pvc branca {round(larg * 100)}cm")
+                  f"porta sanfonada {'madeira' if d.get('cor') else 'pvc branca'} {round(larg * 100)}cm")
         elif d["tipo"] == "vidro":
             L.add("materiais", "Vidraçaria", f"Porta de vidro ({larg:.2f} x {dados['HP']:.2f} m)", 1, "un",
                   "planta: porta de vidro", "porta de vidro temperado correr", "sob medida: orçamento na vidraçaria")
@@ -389,6 +389,9 @@ def main(args):
     lista = levantar(dados, modulares)
     with banco.abrir(pasta) as con:
         banco.gravar_lista(con, versao, lista)
+        if dados.get("moveis"):
+            import pecas                                        # aqui para não criar ciclo de importação
+            pecas.sincronizar(con, versao, dados)
         fora = con.execute("SELECT COUNT(*) FROM item WHERE versao = ? AND fora_da_planta = 1", (versao,)).fetchone()[0]
     for cat in ("materiais", "eletrodomesticos", "moveis", "servicos"):
         print(f"{cat}: {sum(i['categoria'] == cat for i in lista['itens'])} itens")
