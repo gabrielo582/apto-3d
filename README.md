@@ -86,6 +86,18 @@ apto-3d-projetos/
     v2/               a próxima versão
 ```
 
+## Publicar num site seu
+
+O servidor da skill só funciona com o seu computador ligado. Para um endereço permanente, gere o site estático:
+
+```
+python ~/.claude/skills/planta-apartamento/scripts/build.py apto-3d-projetos/meu-apto
+```
+
+A pasta `v1/build/` tem a página, o zip e a visita 3D. Suba o conteúdo dela para o GitHub Pages ou o Cloudflare
+Pages (cada arquivo precisa ter menos de 25 MB no Cloudflare). O orçamento fica de fora; use `--com-orcamento`
+para incluir. **Quem tiver o endereço vê tudo o que está na pasta.** A skill não envia nada por você.
+
 ## Instalar
 
 Clone direto na pasta de skills do seu agente: o repositório já é a skill.

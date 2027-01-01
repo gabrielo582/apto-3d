@@ -136,10 +136,10 @@ def ler_orcamento(arq):
     return lista, orcamento.montar(lista)
 
 
-def main(saida, descricao=None, arq_orcamento=None, com_orcamento=True):
+def main(saida, descricao=None, arq_orcamento=None, com_orcamento=True, destino=None):
     saida = Path(saida).resolve()
-    pub = saida / "publicar"
-    pub.mkdir(exist_ok=True)
+    pub = Path(destino) if destino else saida / "publicar"
+    pub.mkdir(parents=True, exist_ok=True)
     nome = json.loads((saida / "projeto.json").read_text(encoding="utf-8"))["nome"]
     plantas = sorted(saida.glob("planta_*.png"))
     fotos = sorted((saida / "fotos").glob("*.png"), key=lambda f: (not f.stem.startswith("geral"), f.stem))
