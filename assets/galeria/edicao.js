@@ -461,7 +461,9 @@
     const ordem = i => NO_MAPA.includes(i.categoria) ? 0 : 1;
     const itens = dados.itens.filter(i => ativo(i) && i.pecas.includes(codigo)).sort((a, b) => ordem(a) - ordem(b));
     const nomeDe = chave => dados.categorias.find(c => c.chave === chave)?.nome || chave;
+    const marcado = dados.pendentes.find(p => p.codigo === codigo);
     return [
+      marcado ? botao('Apagar este ponto do mapa', () => apagarPonto(marcado), 'btn btn-xs btn-outline btn-error mb-3') : null,
       itens.length ? null : el('p', { class: 'opacity-70' }, 'Nenhum item do orçamento nesta peça.'),
       itens.map(item => el('section', { class: 'mb-3 border-b border-base-300 pb-3' },
         el('h4', { class: 'break-words text-base font-bold' }, item.nome),
@@ -783,13 +785,43 @@
       formPonto(p.x, p.y);
     }, true);
     alternar(false);
+    botoesDeApagar(svg);
     return el('div', {}, el('div', { class: 'mb-2 flex flex-wrap items-center gap-2' }, marcar, dica), caixa,
       dados.pendentes.length ? el('div', { class: 'mt-2 rounded-box border border-info/50 p-3' },
         el('h4', { class: 'font-semibold' }, `Marcados por você, para desenhar na planta (${dados.pendentes.length})`),
         el('ul', { class: 'divide-y divide-base-300' }, dados.pendentes.map(p => el('li', { class: 'flex flex-wrap items-center gap-2 py-2' },
           selo(p.codigo, 'badge badge-info badge-sm'),
           el('span', { class: 'min-w-0 flex-1 break-words' }, `${p.nome} · ${p.ambiente}` + (p.obs ? ` · ${p.obs}` : '')),
-          botao('Apagar ponto', () => recarregando({ acao: 'apagar_ponto', codigo: p.codigo }), 'btn btn-xs btn-ghost text-error'))))) : null);
+          botao('Apagar ponto', () => apagarPonto(p), 'btn btn-xs btn-ghost text-error'))))) : null);
+  }
+
+  function apagarPonto(p) {
+    Mapa.fechar();
+    abrirModal('Apagar o ponto?', `${p.codigo} · ${p.nome}. O item criado junto com ele sai do orçamento, a não ser que já tenha produto ou esteja em outro lugar. Dá para voltar pela aba Histórico.`,
+      el('div', { class: 'modal-action' }, botao('Cancelar', () => modal.close(), 'btn btn-ghost'),
+        botao('Apagar ponto', () => { modal.close(); recarregando({ acao: 'apagar_ponto', codigo: p.codigo }); }, 'btn btn-error')));
+  }
+
+  // um "×" no canto de cada ponto marcado pela pessoa; as peças desenhadas na planta não têm
+  function botoesDeApagar(svg) {
+    const novo = (tag, atributos) => {
+      const n = document.createElementNS('http://www.w3.org/2000/svg', tag);
+      for (const [k, v] of Object.entries(atributos)) n.setAttribute(k, v);
+      return n;
+    };
+    for (const p of dados.pendentes) {
+      const caixa = svg.querySelector(`.peca.pendente[data-cod="${CSS.escape(p.codigo)}"] rect`);
+      if (!caixa) continue;
+      const x = +caixa.getAttribute('x') + +caixa.getAttribute('width'), y = +caixa.getAttribute('y');
+      // fica fora do grupo da peça: o clique nele não abre o cartão
+      const g = novo('g', { class: 'apagar', tabindex: '0', role: 'button', 'aria-label': `Apagar o ponto ${p.codigo}`, style: 'cursor:pointer' });
+      const texto = novo('text', { x, y, fill: '#fff', 'font-size': '15', 'font-weight': '700', 'text-anchor': 'middle', 'dominant-baseline': 'central' });
+      texto.textContent = '×';
+      g.append(novo('circle', { cx: x, cy: y, r: 10, fill: '#dc2626', stroke: '#fff', 'stroke-width': '1.5' }), texto);
+      g.addEventListener('click', () => apagarPonto(p));
+      g.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); apagarPonto(p); } });
+      svg.append(g);
+    }
   }
 
   // o mapa é parte da página: depois de mudar um ponto ela é refeita e recarregada
