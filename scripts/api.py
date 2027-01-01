@@ -1,63 +1,131 @@
 """API de edição do orçamento, usada pelo servidor.py só no modo local."""
 import banco
 import orcamento
+import quiz
 
 ORCAMENTO = None                                    # (pasta do projeto, versão), definido pelo servidor
 
 
 def estado():
     pasta, versao = ORCAMENTO
-    with banco.abrir(pasta) as con:
+    with quiz.abrir(pasta) as con:
+        perguntas = quiz.perguntas(con)
+        categorias = banco.categorias(con)
         itens = banco.itens(con, versao)
-        produtos = [dict(r) for r in con.execute("SELECT id, nome, categoria FROM produto ORDER BY nome")]
-        linhas = {(l["categoria"], l["nome"]): l for l in orcamento.montar(banco.lista(con, versao))}
+        produtos = [{**dict(r), "ofertas": banco.ofertas(con, r["id"])} for r in
+                    con.execute("SELECT id, nome, tipo, obs FROM produto ORDER BY nome COLLATE NOCASE")]
+        lojas = [r[0] for r in con.execute("SELECT nome FROM loja ORDER BY nome")]
+        grupos = banco.grupos(con, versao)
+        tipos = dict(con.execute("SELECT chave, tipo FROM categoria").fetchall())
+        lista = banco.lista(con, versao)
+    linhas = orcamento.montar(lista)
     totais, sem = {}, 0
-    for it in itens:
-        l = linhas.get((it["categoria"], it["nome"]))
-        it["total_min"], it["total_max"] = (l["total_min"], l["total_max"]) if l else (None, None)
-        if l and l["total_min"] is None:
+    for l in linhas:
+        if l["total_min"] is None:
             sem += 1
-        elif l:
-            lo, hi = totais.get(it["categoria"], (0, 0))
-            totais[it["categoria"]] = (lo + l["total_min"], hi + l["total_max"])
-    return {"versao": versao, "categorias": orcamento.CATEGORIAS, "itens": itens, "produtos": produtos,
+        else:
+            lo, hi = totais.get(l["categoria"], (0, 0))
+            totais[l["categoria"]] = (lo + l["total_min"], hi + l["total_max"])
+    de_item = {(l["categoria"], l["nome"]): l for l, i in zip(linhas, lista["itens"]) if "grupo_id" not in i}
+    for it in itens:
+        l = de_item.get((it["categoria"], it["nome"]))
+        it["total_min"], it["total_max"] = (l["total_min"], l["total_max"]) if l else (None, None)
+        if it["servico_grupo_id"] and it["estimativa_min"] is not None:     # dentro do grupo, só informativo
+            it["total_min"], it["total_max"] = (it["estimativa_min"] * it["quantidade"], it["estimativa_max"] * it["quantidade"])
+    return {"versao": versao, "perguntas": perguntas, "itens": itens, "grupos": grupos, "produtos": produtos, "lojas": lojas,
+            "categorias": [{"chave": c, "nome": n, "basica": c in dict(banco.CATEGORIAS), "servico": tipos.get(c) == "servico"}
+                           for c, n in categorias.items()],
             "totais": totais, "sem_preco": sem,
             "total_min": sum(t[0] for t in totais.values()) if totais else None,
             "total_max": sum(t[1] for t in totais.values()) if totais else None}
+
+
+def item_da_versao(con, d, versao):
+    item = int(d["item"])
+    if banco.achar_item(con, item)["versao"] != versao:
+        raise ValueError("esta subcategoria é de outra versão")
+    return item
+
+
+def item_de_produto(con, d, versao):
+    item = item_da_versao(con, d, versao)
+    if banco.eh_servico(con, banco.achar_item(con, item)["categoria"]):
+        raise ValueError("serviço não leva produto: use estimativa, grupo e cotação")
+    return item
 
 
 def agir(d):
     """uma ação da página. ValueError, KeyError ou TypeError quer dizer pedido inválido: nada é gravado"""
     pasta, versao = ORCAMENTO
     acao = d["acao"]
-    with banco.abrir(pasta) as con:
-        if acao == "novo_item":
-            nome = str(d["nome"]).strip()
-            if not nome:
-                raise ValueError("dê o nome do item")
+    with quiz.abrir(pasta) as con:
+        if acao == "responder":
+            quiz.responder(con, d["chave"], d["valor"], "pessoa")
+        elif acao == "restaurar_resposta":
+            quiz.restaurar(con, int(d["resposta"]))
+        elif acao == "nova_pergunta":
+            quiz.nova(con, d["texto"], d.get("resposta"), "pessoa")
+        elif acao == "remover_pergunta":
+            quiz.remover(con, d["chave"])
+        elif acao == "nova_categoria":
+            banco.nova_categoria(con, d["nome"], d.get("tipo") or "produto")
+        elif acao == "excluir_categoria":
+            if d["chave"] in dict(banco.CATEGORIAS):
+                raise ValueError("as categorias básicas não podem ser excluídas")
+            if con.execute("SELECT 1 FROM item WHERE categoria = ?", (d["chave"],)).fetchone():
+                raise ValueError("a categoria tem subcategorias (em alguma versão); só dá para excluir vazia")
+            con.execute("DELETE FROM categoria WHERE chave = ?", (d["chave"],))
+        elif acao == "novo_item":
+            nome = banco.texto(d["nome"], "nome da subcategoria")
+            ambiente = banco.texto(d.get("ambiente"), "ambiente", False, 60)
+            nome = f"{nome} ({ambiente})" if ambiente else nome
             if con.execute("SELECT 1 FROM item WHERE versao = ? AND categoria = ? AND nome = ?",
                            (versao, d["categoria"], nome)).fetchone():
-                raise ValueError("este item já está na lista")
+                raise ValueError("já existe essa subcategoria; informe um ambiente para diferenciar")
             banco.gravar_lista(con, versao, {"itens": [{"categoria": d["categoria"], "nome": nome, "manual": True,
-                                                       "quantidade": d["quantidade"], "origem": "acrescentado à mão"}]},
+                                                       "quantidade": d["quantidade"], "origem": "acrescentado à mão",
+                                                       "unidade": banco.texto(d.get("unidade"), "unidade", False, 12)}]},
                                da_planta=False)
+        elif acao == "salvar_grupo":
+            banco.salvar_grupo(con, versao, d["titulo"], d.get("categoria"), [int(i) for i in d["itens"]], d.get("planejado"),
+                               d.get("obs"), None if d.get("grupo") is None else int(d["grupo"]))
+        elif acao == "excluir_grupo":
+            banco.achar_grupo(con, int(d["grupo"]), versao)
+            con.execute("DELETE FROM servico_grupo WHERE id = ?", (int(d["grupo"]),))
+        elif acao == "salvar_cotacao":
+            banco.salvar_cotacao(con, versao, int(d["grupo"]), d["prestador"], d["valor"], d.get("contato"), d.get("data"),
+                                 d.get("obs"), d.get("aceita"), None if d.get("cotacao") is None else int(d["cotacao"]))
+        elif acao == "excluir_cotacao":
+            banco.achar_grupo(con, int(d["grupo"]), versao)
+            con.execute("DELETE FROM cotacao_servico WHERE id = ? AND grupo_id = ?", (int(d["cotacao"]), int(d["grupo"])))
+        elif acao == "salvar_produto":
+            # cadastro no catálogo; o primeiro preço e o vínculo com uma subcategoria são opcionais
+            produto = None if d.get("produto") is None else int(d["produto"])
+            pid = banco.salvar_produto(con, d["nome"], d.get("tipo"), d.get("obs"), produto)
+            if d.get("preco") is not None or str(d.get("loja") or "").strip() or str(d.get("url") or "").strip():
+                banco.ofertar(con, pid, d.get("loja"), d.get("preco"), d.get("url"), autor="pessoa")
+            if d.get("item") is not None:
+                banco.ligar(con, item_de_produto(con, d, versao), pid)
+        elif acao == "excluir_produto":
+            if con.execute("SELECT 1 FROM item_produto WHERE produto_id = ?", (int(d["produto"]),)).fetchone():
+                raise ValueError("o produto está vinculado a uma subcategoria; tire o vínculo antes")
+            con.execute("DELETE FROM produto WHERE id = ?", (int(d["produto"]),))
+        elif acao == "preco":
+            banco.ofertar(con, int(d["produto"]), d["loja"], d["preco"], d.get("url"), autor="pessoa")
         else:
-            item = int(d["item"])
-            if banco.achar_item(con, item)["versao"] != versao:
-                raise ValueError("este item é de outra versão")
-            if acao == "preco":
-                banco.registrar_preco(con, item, d["loja"], d["preco"], d.get("url"), d.get("produto"), autor="pessoa")
-            elif acao == "escolher":
+            item = item_da_versao(con, d, versao)
+            if acao == "escolher":
                 banco.escolher(con, item, None if d["produto"] is None else int(d["produto"]))
             elif acao == "ligar":
-                banco.ligar(con, item, int(d["produto"]))
+                banco.ligar(con, item_de_produto(con, d, versao), int(d["produto"]))
             elif acao == "desligar":
                 con.execute("DELETE FROM item_produto WHERE item_id = ? AND produto_id = ?", (item, int(d["produto"])))
-            elif acao == "quantidade":
-                con.execute("UPDATE item SET quantidade = ?, quantidade_editada = 1 WHERE id = ?",
-                            (banco.numero(d["quantidade"], "quantidade"), item))
+            elif acao == "editar_item":
+                q = banco.numero(d["quantidade"], "quantidade")
+                con.execute("UPDATE item SET quantidade_editada = quantidade_editada OR quantidade <> ?, quantidade = ?, "
+                            "obs = ? WHERE id = ?", (q, q, banco.texto(d.get("obs"), "observação", False, 1000), item))
             elif acao == "estimar":
-                banco.estimar(con, item, d["minimo"], d["maximo"])
+                banco.estimar(con, item, d["minimo"], d["maximo"], banco.texto(d.get("fonte"), "fonte", False, 2000))
             elif acao == "remover":
                 con.execute("UPDATE item SET removido = 1 WHERE id = ?", (item,))
             elif acao == "restaurar":

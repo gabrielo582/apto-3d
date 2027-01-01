@@ -40,10 +40,11 @@ def checar(lista):
     itens = lista.get("itens")
     if not isinstance(itens, list) or not itens:
         return ["a lista não tem 'itens'"]
+    categorias = lista.get("categorias") or CATEGORIAS
     for n, it in enumerate(itens, 1):
         rot = f"item {n} ({it.get('nome') or 'sem nome'})"
-        if it.get("categoria") not in CATEGORIAS:
-            erros.append(f"{rot}: 'categoria' deve ser uma de: {', '.join(CATEGORIAS)}")
+        if it.get("categoria") not in categorias:
+            erros.append(f"{rot}: 'categoria' deve ser uma de: {', '.join(categorias)}")
         if not it.get("nome"):
             erros.append(f"{rot}: falta o 'nome'")
         q = it.get("quantidade", 1)
@@ -93,7 +94,7 @@ def montar(lista):
             "total_min": t_min, "total_max": t_max, "origem": origem,
             "cotacoes": it.get("cotacoes") or [], "obs": it.get("obs", ""),
             "confirmar": it.get("confirmar", ""), "base": it.get("origem", ""),
-            "fonte": (it.get("estimativa") or {}).get("fonte", ""),
+            "fonte": (it.get("estimativa") or {}).get("fonte", ""), "servicos": it.get("servicos") or [],
         })
     return linhas
 
@@ -120,12 +121,12 @@ def escrever(lista, linhas, pasta):
           f"de 1 loja só: {sum(len({c['loja'] for c in l['cotacoes']}) == 1 for l in linhas)}; "
           f"estimativas: {sum(l['origem'] == 'estimativa' for l in linhas)}; sem preço: {len(sem)}.", "",
           "## Resumo", "", "| Categoria | Mínimo | Máximo | Sem cotação |", "|---|---|---|---|"]
-    for k, nome in CATEGORIAS.items():
+    for k, nome in (lista.get("categorias") or CATEGORIAS).items():
         if k in cats:
             c = cats[k]
             md.append(f"| {nome} | {reais(c['min'])} | {reais(c['max'])} | {c['sem']} |")
     md += [f"| **Total** | **{reais(tot_min)}** | **{reais(tot_max)}** | {len(sem)} |", ""]
-    for k, nome in CATEGORIAS.items():
+    for k, nome in (lista.get("categorias") or CATEGORIAS).items():
         itens = [l for l in linhas if l["categoria"] == k]
         if not itens:
             continue
@@ -166,13 +167,44 @@ def escrever(lista, linhas, pasta):
         w.writerow(["categoria", "item", "quantidade", "unidade", "preco_unitario_min", "preco_unitario_max",
                     "total_min", "total_max", "origem", "loja", "preco", "url", "data_consulta", "produto"])
         for l in linhas:
-            base = [CATEGORIAS[l["categoria"]], l["nome"], l["quantidade"], l["unidade"],
+            base = [(lista.get("categorias") or CATEGORIAS)[l["categoria"]], l["nome"], l["quantidade"], l["unidade"],
                     num(l["unit_min"]), num(l["unit_max"]), num(l["total_min"]), num(l["total_max"]), l["origem"]]
             if not l["cotacoes"]:
                 w.writerow(base + ["", "", l["fonte"], "", ""])
             for c in l["cotacoes"]:
                 w.writerow(base + [c["loja"], num(c["preco"]), c["url"], c["data"], c.get("produto", "")])
     return tot_min, tot_max, len(sem)
+
+
+def escrever_publico(lista, linhas, pasta):
+    """planilha e relatório que vão para a página e o zip: item, quantidade e valor atual. Nada de lojas, links,
+    histórico, observações ou dados de prestadores."""
+    pasta.mkdir(parents=True, exist_ok=True)
+    categorias = lista.get("categorias") or CATEGORIAS
+
+    def num(v):
+        return "" if v is None else f"{v:.2f}".replace(".", ",")
+
+    def inclui(l):
+        return "; ".join(f"{s['nome']} ({s['quantidade']:g} {s['unidade']})" for s in l["servicos"])
+
+    md = [f"# Orçamento: {lista.get('projeto', 'Projeto')}", "", "Valores estimados; confira antes de fechar.", ""]
+    with open(pasta / "orcamento.csv", "w", encoding="utf-8-sig", newline="") as f:
+        w = csv.writer(f, delimiter=";")
+        w.writerow(["categoria", "item", "quantidade", "unidade", "valor_min", "valor_max", "inclui"])
+        for chave, nome in categorias.items():
+            ls = [l for l in linhas if l["categoria"] == chave]
+            if not ls:
+                continue
+            md += [f"## {nome}", "", "| Item | Qtd | Valor |", "|---|---|---|"]
+            for l in ls:
+                w.writerow([nome, l["nome"], l["quantidade"], l["unidade"], num(l["total_min"]), num(l["total_max"]), inclui(l)])
+                valor = "sem preço" if l["total_min"] is None else reais(l["total_min"]) if l["total_min"] == l["total_max"] \
+                    else f"{reais(l['total_min'])} a {reais(l['total_max'])}"
+                item = f"{l['nome']}: {inclui(l)}" if l["servicos"] else l["nome"]
+                md.append(f"| {item.replace('|', '/')} | {l['quantidade']} {l['unidade']} | {valor} |")
+            md.append("")
+    (pasta / "orcamento.md").write_text("\n".join(md) + "\n", encoding="utf-8")
 
 
 def main(args):

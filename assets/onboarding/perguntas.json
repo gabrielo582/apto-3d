@@ -1,0 +1,29 @@
+[
+ {"chave": "quem_mora", "secao": "Você e o apartamento", "texto": "Quem vai morar?", "tipo": "uma", "opcoes": ["Só eu", "Casal", "Família com crianças", "Divido com outras pessoas"]},
+ {"chave": "animais", "secao": "Você e o apartamento", "texto": "Tem animais de estimação?", "tipo": "varias", "opcoes": ["Não", "Cachorro", "Gato", "Outro animal"]},
+ {"chave": "uso", "secao": "Você e o apartamento", "texto": "Para o que você quer o apartamento?", "ajuda": "Marque o que precisa caber no dia a dia.", "tipo": "varias", "opcoes": ["Descansar", "Trabalhar em casa", "Receber visitas", "Cozinhar bastante", "Fazer exercícios", "Hospedar alguém", "Jogar ou assistir filmes", "Alugar"]},
+
+ {"chave": "construtora_entrega", "secao": "O que já vem pronto", "texto": "O que a construtora entrega pronto?", "ajuda": "O que estiver marcado não entra no orçamento.", "tipo": "varias", "opcoes": ["Piso da sala", "Piso dos quartos", "Piso das áreas molhadas", "Azulejo da cozinha", "Azulejo do banheiro", "Vaso e cuba", "Torneiras e metais", "Box", "Bancada da cozinha", "Pintura", "Ponto de ar-condicionado", "Nada disso"]},
+ {"chave": "construtora_detalhe", "secao": "O que já vem pronto", "texto": "Algum detalhe do que já vem?", "ajuda": "Exemplo: piso vinílico nos 2 dormitórios.", "tipo": "texto"},
+ {"chave": "moveis_tem", "secao": "O que já vem pronto", "texto": "Que móveis e eletrodomésticos você já tem e vai levar?", "ajuda": "Se souber as medidas, anote.", "tipo": "texto"},
+ {"chave": "tamanho_obra", "secao": "O que já vem pronto", "texto": "Quanta obra você topa?", "tipo": "uma", "opcoes": ["Só o essencial, sem quebrar nada", "Reforma leve", "Reforma completa"]},
+
+ {"chave": "estilo", "secao": "Estilo", "texto": "Qual estilo combina com você?", "tipo": "uma", "opcoes": ["Claro e neutro", "Madeira e aconchego", "Industrial (tijolo, cimento, metal)", "Escandinavo", "Escuro e moderno", "Ainda não sei"]},
+ {"chave": "cores", "secao": "Estilo", "texto": "Quais cores você quer no apartamento?", "tipo": "varias", "opcoes": ["Branco", "Off-white", "Cinza", "Preto", "Bege e areia", "Madeira clara", "Madeira escura", "Verde", "Azul", "Terracota"]},
+ {"chave": "evitar", "secao": "Estilo", "texto": "Tem cor, material ou coisa que você não quer de jeito nenhum?", "tipo": "texto"},
+
+ {"chave": "moveis_tipo", "secao": "Móveis", "texto": "Móveis modulares ou planejados?", "ajuda": "Modulares são prontos, de loja, e costumam custar menos. Planejados são feitos sob medida.", "tipo": "uma", "opcoes": ["Modulares (prontos)", "Planejados (sob medida)", "Um pouco de cada"]},
+ {"chave": "sofa", "secao": "Móveis", "texto": "Que tipo de sofá?", "tipo": "uma", "opcoes": ["Fixo", "Retrátil ou reclinável", "Sofá-cama", "Não quero sofá"]},
+ {"chave": "tecido", "secao": "Móveis", "texto": "Preferência de tecido para sofá e estofados?", "tipo": "varias", "opcoes": ["Linho", "Suede", "Veludo", "Couro ou sintético", "Impermeável e fácil de limpar", "Tanto faz"]},
+ {"chave": "cama", "secao": "Móveis", "texto": "Tamanho da cama principal?", "tipo": "uma", "opcoes": ["Solteiro", "Casal", "Queen", "King"]},
+
+ {"chave": "pias", "secao": "Cozinha e banheiro", "texto": "Como você prefere as pias?", "tipo": "uma", "opcoes": ["Esculpida", "Cuba de apoio", "Cuba de embutir (tradicional)", "Tanto faz"]},
+ {"chave": "bancada", "secao": "Cozinha e banheiro", "texto": "Material das bancadas?", "tipo": "uma", "opcoes": ["Granito", "Quartzo", "Porcelanato", "Madeira ou MDF", "O mais barato"]},
+
+ {"chave": "eletros", "secao": "Eletrodomésticos", "texto": "Quais eletrodomésticos você quer?", "ajuda": "Marque todos, mesmo os que pode comprar depois.", "tipo": "varias", "opcoes": ["Geladeira", "Cooktop", "Fogão", "Forno", "Micro-ondas", "Depurador ou coifa", "Lavadora", "Lava e seca", "Lava-louças", "Ar-condicionado", "TV", "Air fryer", "Filtro de água"]},
+ {"chave": "marcas", "secao": "Eletrodomésticos", "texto": "Prefere ou evita alguma marca?", "tipo": "texto"},
+ {"chave": "voltagem", "secao": "Eletrodomésticos", "texto": "Qual é a voltagem do imóvel?", "tipo": "uma", "opcoes": ["127 V", "220 V", "Não sei"]},
+
+ {"chave": "teto", "secao": "Orçamento e prazo", "texto": "Quanto você pretende gastar no total?", "tipo": "uma", "opcoes": ["Até R$ 20 mil", "R$ 20 a 40 mil", "R$ 40 a 70 mil", "Acima de R$ 70 mil", "Ainda não defini"]},
+ {"chave": "prioridade", "secao": "Orçamento e prazo", "texto": "O que precisa ficar pronto primeiro, e até quando?", "tipo": "texto"}
+]

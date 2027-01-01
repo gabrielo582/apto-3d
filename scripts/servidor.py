@@ -18,7 +18,7 @@ ASSETS = Path(__file__).resolve().parent.parent / "assets"
 TELA = ASSETS / "visualizador"
 PORTA = 8765
 LIMITE = 300 * 1024 * 1024
-TIPOS = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+TIPOS = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8",
          ".json": "application/json", ".jpg": "image/jpeg", ".glb": "model/gltf-binary"}
 TOKEN = secrets.token_urlsafe(24)
 
@@ -53,7 +53,7 @@ COMPRIMIDOS = {}        # (caminho, data) -> bytes em gzip
 FIXOS = {a.relative_to(TELA).as_posix(): a for a in TELA.rglob("*.js")}
 FIXOS.update({"texturas/" + a.name: a for a in (ASSETS / "texturas").glob("*.jpg")})
 FIXOS["materiais.json"] = ASSETS / "materiais.json"
-EDICAO = ASSETS / "galeria" / "edicao.js"
+EDICAO = {"/edicao.js": ASSETS / "galeria" / "edicao.js", "/edicao.css": ASSETS / "galeria" / "edicao.css"}
 REGERAR = threading.Lock()
 
 BOTAO_3D = ('<a href="visao-3d/" style="display:block;margin:14px 0;padding:14px;border-radius:8px;'
@@ -195,7 +195,7 @@ class Pedido(BaseHTTPRequestHandler):
                 with REGERAR:
                     saida = self.galeria.parent
                     descricao = saida.parent / "apartamento.py"
-                    paginas.main(saida, descricao if descricao.is_file() else None, destino=self.galeria)
+                    paginas.main(saida, descricao if descricao.is_file() else None, destino=self.galeria, vazia=True)
             else:
                 api.agir(pedido)
             self.em_json(200, api.estado())
@@ -225,8 +225,8 @@ class Pedido(BaseHTTPRequestHandler):
                 pagina = pagina.replace(b"</body>", f'<meta name="token" content="{TOKEN}">'
                                         '<script src="/edicao.js"></script></body>'.encode(), 1)
             self.enviar(200, TIPOS[".html"], pagina, (str(arq), arq.stat().st_mtime_ns, tem_3d, self.edita()))
-        elif caminho == "/edicao.js" and self.edita():
-            self.arquivo(EDICAO)
+        elif caminho in EDICAO and self.edita():
+            self.arquivo(EDICAO[caminho])
         elif caminho == "/api/orcamento" and self.edita():
             if not self.com_token():
                 return self.nada(403)

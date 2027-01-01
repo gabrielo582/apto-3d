@@ -1,51 +1,35 @@
-// Edição do orçamento, só no servidor local. Troca o conteúdo da aba Orçamento pela versão editável do banco.
-// Todo texto vai por textContent: nomes e links vêm de páginas da internet.
-(() => {
+// Editor local do projeto. Cria a aba "Preferências" (o quiz) e, dentro da aba Orçamento, as telas "Orçamento" (categorias,
+// subcategorias e produtos vinculados) e "Catálogo de produtos" (lista à parte, usada em várias subcategorias).
+// Fica num shadow root para o Tailwind (edicao.css, compilado de edicao.tailwind.css) e o CSS da página não se
+// misturarem. Todo texto entra como nó de texto: nomes e links vêm de páginas da internet.
+(async () => {
   const token = document.querySelector('meta[name=token]').content;
   const aba = document.getElementById('orcamento');
   const abertos = new Set();
-  let dados = null;
-
-  const estilo = document.createElement('style');
-  estilo.textContent = `
-    .ed input, .ed select { font:inherit; color:inherit; background:transparent; border:1px solid var(--borda); border-radius:6px; padding:4px 8px; max-width:100%; }
-    .ed select option { color:#000; }
-    .ed .linha { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:6px 12px; }
-    .ed .item { border-top:1px solid var(--borda); }
-    .ed .item > summary { font-weight:500; }
-    .ed .opcao { margin:6px 12px; padding:6px 0; border:1px solid var(--borda); border-radius:8px; }
-    .ed .fraco { color:var(--fraco); font-size:.9em; }
-    .ed .fora { opacity:.55; }
-    .ed .erro { position:sticky; bottom:8px; background:#a33; color:#fff; border-radius:8px; padding:8px 12px; }`;
-  document.head.append(estilo);
+  let dados, tela, quiz, modal, aviso;
+  let visao = 'orcamento', busca = '', tipoFiltro = '';
 
   const reais = v => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-  const faixa = (a, b) => a == null ? 'sem preço' : a === b ? reais(a) : reais(a) + ' a ' + reais(b);
+  const faixa = (a, b) => a == null ? 'sem preço' : a === b ? reais(a) : `${reais(a)} a ${reais(b)}`;
   const dia = d => d.split('-').reverse().join('/');
+  const qtdTexto = q => String(q).replace('.', ',');
+  const semAcento = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const numero = t => { t = String(t).trim(); return Number(t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t); };
+  const web = u => /^https?:\/\//.test(u);
 
   function el(marca, atributos = {}, ...filhos) {
     const n = document.createElement(marca);
     for (const [k, v] of Object.entries(atributos))
       if (k.startsWith('on')) n[k] = v; else if (v !== false && v != null) n.setAttribute(k, v === true ? '' : v);
-    n.append(...filhos.filter(f => f !== null && f !== false));
+    n.append(...filhos.flat(Infinity).filter(f => f != null && f !== false && f !== ''));
     return n;
   }
-  const botao = (texto, acao) => el('button', { class: 'botao', type: 'button', onclick: acao }, texto);
-  const numero = campo => Number(campo.value.trim().replace(/\./g, '').replace(',', '.'));
-  const campo = (rotulo, extra = {}) => el('input', { placeholder: rotulo, 'aria-label': rotulo, ...extra });
+  const botao = (texto, acao, classe = 'btn btn-sm') => el('button', { class: classe, type: 'button', onclick: acao }, texto);
+  const selo = (texto, classe = 'badge badge-ghost') => el('span', { class: classe }, texto);
+  const vazio = (texto, ...acoes) => el('div', { class: 'rounded-box border border-dashed border-base-300 p-6 text-center' },
+    el('p', { class: 'opacity-70' }, texto), el('div', { class: 'mt-3 flex flex-wrap justify-center gap-2' }, acoes));
 
-  function dobra(chave, classe, resumo, ...filhos) {
-    const d = el('details', { class: classe, open: abertos.has(chave) }, el('summary', {}, ...resumo), ...filhos);
-    d.ontoggle = () => d.open ? abertos.add(chave) : abertos.delete(chave);
-    return d;
-  }
-
-  function erro(texto) {
-    const n = el('p', { class: 'erro', role: 'alert' }, texto);
-    aba.firstElementChild.append(n);
-    setTimeout(() => n.remove(), 6000);
-  }
-
+  // ---------------------------------------------------------------- servidor
   async function chamar(caminho, corpo) {
     const r = await fetch(caminho, { method: corpo ? 'POST' : 'GET', body: corpo && JSON.stringify(corpo),
                                      headers: { 'X-Token': token, 'Content-Type': 'application/json' } });
@@ -53,84 +37,557 @@
     if (!r.ok) throw new Error(j.erro || 'resposta ' + r.status);
     return j;
   }
-  async function fazer(corpo) {
-    try { dados = await chamar('/api/acao', corpo); desenhar(); }
-    catch (e) { erro('Não gravou: ' + e.message); }
+
+  function avisar(texto, erro) {
+    const n = el('div', { class: erro ? 'alert alert-error' : 'alert alert-success', role: erro ? 'alert' : 'status' }, texto);
+    aviso.append(n);
+    setTimeout(() => n.remove(), erro ? 7000 : 2500);
+  }
+
+  async function fazer(corpo, sucesso = 'Salvo.') {
+    try { dados = await chamar('/api/acao', corpo); desenhar(); avisar(sucesso); }
+    catch (e) { desenhar(); avisar('Não gravou: ' + e.message, true); }
+  }
+
+  // ---------------------------------------------------------------- formulários (sempre em modal, com título)
+  function campo({ nome, rotulo, ajuda, tipo = 'text', valor = '', opcoes, sugestoes, obrigatorio, decimal, inteiro, marcar }) {
+    const id = 'c-' + nome;
+    if (marcar) return el('fieldset', { class: 'sm:col-span-2' },
+      el('legend', { class: 'mb-1 text-sm font-medium' }, rotulo),
+      el('div', { class: 'max-h-56 divide-y divide-base-300 overflow-y-auto rounded-box border border-base-300' },
+        marcar.map(([v, t]) => el('label', { class: 'flex cursor-pointer items-center gap-2 p-2' },
+          el('input', { type: 'checkbox', class: 'checkbox checkbox-primary checkbox-sm', name: nome, value: v, checked: valor.includes(v) }),
+          el('span', { class: 'break-words' }, t)))),
+      ajuda && el('p', { class: 'mt-1 text-xs opacity-60' }, ajuda));
+    let entrada;
+    if (opcoes) {
+      entrada = el('select', { id, name: nome, class: 'select w-full' },
+        opcoes.map(([v, t]) => el('option', { value: v, selected: String(v) === String(valor) }, t)));
+    } else if (tipo === 'area') {
+      entrada = el('textarea', { id, name: nome, class: 'textarea w-full', rows: 2 }, String(valor));
+    } else {
+      entrada = el('input', { id, name: nome, type: tipo, class: 'input w-full', value: valor, required: obrigatorio,
+                              inputmode: decimal ? 'decimal' : null, list: sugestoes ? id + '-lista' : null, autocomplete: 'off' });
+    }
+    return el('div', { class: inteiro ? 'sm:col-span-2' : '' },
+      el('label', { class: 'mb-1 block text-sm font-medium', for: id }, rotulo, obrigatorio ? ' *' : ''),
+      entrada,
+      sugestoes && el('datalist', { id: id + '-lista' }, sugestoes.map(s => el('option', { value: s }))),
+      ajuda && el('p', { class: 'mt-1 text-xs opacity-60' }, ajuda));
+  }
+
+  function abrirModal(titulo, explicacao, ...conteudo) {
+    modal.replaceChildren(el('div', { class: 'modal-box max-w-xl' },
+      el('h3', { class: 'text-lg font-bold' }, titulo),
+      explicacao && el('p', { class: 'mt-1 text-sm opacity-70' }, explicacao),
+      ...conteudo),
+      el('form', { method: 'dialog', class: 'modal-backdrop' }, el('button', {}, 'fechar')));
+    if (!modal.open) modal.showModal();
+  }
+
+  /** secoes: [[título ou null, [campos]]]; montar(valores) devolve o pedido para a API */
+  function formulario({ titulo, explicacao, secoes, montar, rotulo = 'Salvar', sucesso }) {
+    const erro = el('div', { class: 'alert alert-error mt-3 hidden', role: 'alert' });
+    const enviar = el('button', { class: 'btn btn-primary', type: 'submit' }, rotulo);
+    const form = el('form', { class: 'mt-4', novalidate: true },
+      secoes.map(([nome, campos]) => el('fieldset', { class: 'mb-3' },
+        nome && el('legend', { class: 'mb-2 w-full border-b border-base-300 pb-1 text-xs font-semibold uppercase tracking-wide opacity-60' }, nome),
+        el('div', { class: 'grid gap-3 sm:grid-cols-2' }, campos.map(campo)))),
+      erro,
+      el('div', { class: 'modal-action' }, botao('Cancelar', () => modal.close(), 'btn btn-ghost'), enviar));
+    form.onsubmit = async ev => {
+      ev.preventDefault();
+      enviar.disabled = true;
+      try {
+        const preenchido = new FormData(form);
+        dados = await chamar('/api/acao', montar(Object.fromEntries(preenchido), preenchido));
+        modal.close(); desenhar(); avisar(sucesso || 'Salvo.');
+      } catch (e) {
+        erro.textContent = e.message; erro.classList.remove('hidden');
+      } finally { enviar.disabled = false; }
+    };
+    abrirModal(titulo, explicacao, form);
+    form.querySelector('input, select, textarea')?.focus();
+  }
+
+  function confirmar(titulo, explicacao, rotulo, pedido) {
+    abrirModal(titulo, explicacao, el('div', { class: 'modal-action' },
+      botao('Cancelar', () => modal.close(), 'btn btn-ghost'),
+      botao(rotulo, async () => { modal.close(); await fazer(pedido); }, 'btn btn-error')));
+  }
+
+  const tipos = () => [...new Set(dados.produtos.map(p => p.tipo).filter(Boolean))].sort();
+  const camposPreco = obrigatorio => [
+    { nome: 'loja', rotulo: 'Loja', sugestoes: dados.lojas, obrigatorio },
+    { nome: 'preco', rotulo: 'Preço (R$)', decimal: true, obrigatorio, ajuda: 'Exemplo: 1.299,90' },
+    { nome: 'url', rotulo: 'Link da página', tipo: 'url', inteiro: true, ajuda: 'Opcional. Começa com http:// ou https://' },
+  ];
+
+  function formProduto(p, item) {
+    const novo = !p;
+    const secoes = [['Produto', [
+      { nome: 'nome', rotulo: 'Nome do produto', valor: p?.nome || '', obrigatorio: true, inteiro: true, ajuda: 'Modelo e medida ajudam a diferenciar.' },
+      { nome: 'tipo', rotulo: 'Tipo de produto', valor: p?.tipo || '', sugestoes: tipos(), ajuda: 'Ex.: Cadeira, Remo, Luminária.' },
+      { nome: 'obs', rotulo: 'Observações', tipo: 'area', valor: p?.obs || '', inteiro: true },
+    ]]];
+    if (novo) secoes.push(['Primeiro preço (opcional)', camposPreco(false)]);
+    formulario({
+      titulo: novo ? 'Cadastrar produto' : 'Editar produto',
+      explicacao: item ? `Vai para o catálogo e já fica vinculado a "${item.nome}".`
+        : novo ? 'O produto entra no catálogo. Depois dá para vinculá-lo a uma ou mais subcategorias.'
+               : 'A mudança vale em todas as subcategorias que usam este produto.',
+      secoes, rotulo: item ? 'Cadastrar e vincular' : 'Salvar produto', sucesso: 'Produto salvo.',
+      montar: v => ({ acao: 'salvar_produto', produto: p ? p.id : null, item: item?.id ?? null, nome: v.nome, tipo: v.tipo, obs: v.obs,
+                      loja: v.loja || '', url: v.url || '', preco: v.preco ? numero(v.preco) : null }),
+    });
+  }
+
+  const formPreco = (p, oferta) => formulario({
+    titulo: oferta ? 'Atualizar preço' : 'Adicionar preço em outra loja',
+    explicacao: `Produto: ${p.nome}. O preço anterior continua no histórico.`,
+    secoes: [[null, camposPreco(true).map(c => ({ ...c, valor: oferta && c.nome !== 'preco' ? oferta[c.nome] : '' }))]],
+    rotulo: 'Salvar preço', sucesso: 'Preço salvo.',
+    montar: v => ({ acao: 'preco', produto: p.id, loja: v.loja, url: v.url, preco: numero(v.preco) }),
+  });
+
+  function formVincular(item) {
+    const usados = new Set(item.produtos.map(p => p.id));
+    const livres = dados.produtos.filter(p => !usados.has(p.id));
+    const lista = el('ul', { class: 'mt-3 max-h-72 divide-y divide-base-300 overflow-y-auto rounded-box border border-base-300' });
+    const procurar = el('input', { class: 'input mt-4 w-full', type: 'search', placeholder: 'Procurar por nome ou tipo', 'aria-label': 'Procurar no catálogo' });
+    const filtrar = () => {
+      const q = semAcento(procurar.value.trim());
+      const achados = livres.filter(p => semAcento(p.nome + ' ' + p.tipo).includes(q));
+      lista.replaceChildren(...(achados.length ? achados.map(p => el('li', { class: 'flex items-center gap-3 p-3' },
+        el('div', { class: 'min-w-0 flex-1' }, el('div', { class: 'break-words font-medium' }, p.nome),
+          el('div', { class: 'text-xs opacity-60' }, [p.tipo, precoDe(p)].filter(Boolean).join(' · '))),
+        botao('Vincular', async () => { modal.close(); await fazer({ acao: 'ligar', item: item.id, produto: p.id }, 'Produto vinculado.'); }, 'btn btn-sm btn-primary')))
+        : [el('li', { class: 'p-4 text-center opacity-60' }, 'Nada no catálogo com esse texto.')]));
+    };
+    procurar.oninput = filtrar;
+    filtrar();
+    abrirModal('Vincular produto do catálogo', `Subcategoria: ${item.nome}. Vincule quantos quiser para comparar.`,
+      procurar, lista,
+      el('div', { class: 'modal-action justify-between' },
+        botao('Cadastrar produto novo', () => formProduto(null, item), 'btn btn-outline'),
+        botao('Fechar', () => modal.close(), 'btn btn-ghost')));
+  }
+
+  const formCategoria = () => formulario({
+    titulo: 'Nova categoria', explicacao: 'Um grupo do orçamento, como Móveis ou Mão de obra.',
+    secoes: [[null, [{ nome: 'nome', rotulo: 'Nome da categoria', obrigatorio: true, inteiro: true },
+      { nome: 'tipo', rotulo: 'O que ela guarda?', opcoes: [['produto', 'Produtos (com lojas e preços)'], ['servico', 'Serviços (com grupos e cotações)']], inteiro: true }]]],
+    rotulo: 'Criar categoria', sucesso: 'Categoria criada.', montar: v => ({ acao: 'nova_categoria', nome: v.nome, tipo: v.tipo }),
+  });
+
+  const ehServico = chave => !!dados.categorias.find(c => c.chave === chave)?.servico;
+
+  function formSubcategoria(chave) {
+    const servico = ehServico(chave);
+    formulario({
+      titulo: servico ? 'Novo serviço' : 'Nova subcategoria',
+      explicacao: servico ? 'Um serviço a contratar. Depois dá para agrupar e lançar cotações.' : 'O que você precisa comprar. Os produtos são vinculados depois.',
+      secoes: [[null, [
+        { nome: 'categoria', rotulo: 'Categoria', opcoes: dados.categorias.map(c => [c.chave, c.nome]), valor: chave || 'moveis', inteiro: true },
+        { nome: 'nome', rotulo: servico ? 'Nome do serviço' : 'Nome da subcategoria', obrigatorio: true,
+          ajuda: servico ? 'Ex.: Pintura, Instalação elétrica.' : 'Ex.: Cadeira, Remo ergométrico.' },
+        { nome: 'ambiente', rotulo: 'Ambiente', sugestoes: ['Sala', 'Cozinha', 'Quarto', 'Escritório', 'Banheiro', 'Varanda', 'Academia'],
+          ajuda: 'Opcional.' },
+        { nome: 'quantidade', rotulo: 'Quantidade', valor: '1', decimal: true, obrigatorio: true },
+        { nome: 'unidade', rotulo: 'Unidade', valor: servico ? 'm²' : 'un', sugestoes: ['un', 'm²', 'm', 'kg', 'L', 'ponto', 'diária', 'serviço'] },
+      ]]],
+      rotulo: servico ? 'Criar serviço' : 'Criar subcategoria', sucesso: 'Criado.',
+      montar: v => ({ acao: 'novo_item', ...v, quantidade: numero(v.quantidade) }),
+    });
+  }
+
+  // ---------------------------------------------------------------- grupos de serviços e cotações
+  const servicoTexto = i => `${i.nome} (${qtdTexto(i.quantidade)} ${i.unidade})`;
+
+  function formGrupo(chave, g) {
+    const livres = dados.itens.filter(i => i.categoria === chave && !i.removido && !i.fora_da_planta
+      && (!i.servico_grupo_id || i.servico_grupo_id === g?.id));
+    formulario({
+      titulo: g ? 'Editar grupo de serviços' : 'Agrupar serviços',
+      explicacao: 'Junte o que o mesmo profissional faz. O grupo passa a ter um valor só.',
+      secoes: [['Grupo', [
+        { nome: 'titulo', rotulo: 'Título do grupo', valor: g?.titulo || '', obrigatorio: true, ajuda: 'Ex.: Pintura do apartamento. Aparece no site público.' },
+        { nome: 'planejado', rotulo: 'Valor planejado (R$)', valor: g?.planejado ?? '', decimal: true, ajuda: 'Opcional: quanto você pretende gastar.' },
+        { nome: 'itens', rotulo: 'Serviços do grupo *', marcar: livres.map(i => [String(i.id), servicoTexto(i)]),
+          valor: livres.filter(i => g && i.servico_grupo_id === g.id).map(i => String(i.id)) },
+        { nome: 'obs', rotulo: 'Observações', tipo: 'area', valor: g?.obs || '', inteiro: true },
+      ]]],
+      rotulo: g ? 'Salvar grupo' : 'Criar grupo', sucesso: 'Grupo salvo.',
+      montar: (v, todos) => ({ acao: 'salvar_grupo', grupo: g?.id ?? null, categoria: chave, titulo: v.titulo, obs: v.obs,
+                               planejado: v.planejado ? numero(v.planejado) : null, itens: todos.getAll('itens').map(Number) }),
+    });
+  }
+
+  function formCotacao(g, c) {
+    const hoje = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    formulario({
+      titulo: c ? 'Editar cotação' : 'Nova cotação',
+      explicacao: `Grupo: ${g.titulo}. Nome e contato ficam só no seu computador: não vão para o site público.`,
+      secoes: [['Prestador', [
+        { nome: 'prestador', rotulo: 'Nome do prestador ou empresa', valor: c?.prestador || '', obrigatorio: true },
+        { nome: 'contato', rotulo: 'Contato', valor: c?.contato || '', ajuda: 'Telefone, WhatsApp ou e-mail.' },
+      ]], ['Proposta', [
+        { nome: 'valor', rotulo: 'Valor cotado (R$)', valor: c?.valor ?? '', decimal: true, obrigatorio: true, ajuda: 'Valor total do grupo.' },
+        { nome: 'data', rotulo: 'Data da cotação', tipo: 'date', valor: c?.data || hoje },
+        { nome: 'aceita', rotulo: 'Vai fechar com esta?', opcoes: [['', 'Ainda não'], ['1', 'Sim, é a cotação aceita']], valor: c?.aceita ? '1' : '', inteiro: true },
+        { nome: 'obs', rotulo: 'O que inclui, prazo, pagamento', tipo: 'area', valor: c?.obs || '', inteiro: true },
+      ]]],
+      rotulo: 'Salvar cotação', sucesso: 'Cotação salva.',
+      montar: v => ({ acao: 'salvar_cotacao', grupo: g.id, cotacao: c?.id ?? null, prestador: v.prestador, contato: v.contato,
+                      valor: numero(v.valor), data: v.data || null, obs: v.obs, aceita: v.aceita === '1' }),
+    });
+  }
+
+  function cartaoCotacao(g, c) {
+    const pedido = aceita => ({ acao: 'salvar_cotacao', grupo: g.id, cotacao: c.id, prestador: c.prestador, contato: c.contato,
+                                valor: c.valor, data: c.data, obs: c.obs, aceita });
+    return el('li', { class: c.aceita ? 'rounded-box border border-primary p-3' : 'rounded-box border border-base-300 p-3' },
+      el('div', { class: 'flex flex-wrap items-baseline gap-2' },
+        el('span', { class: 'min-w-0 flex-1 break-words font-semibold' }, c.prestador),
+        c.aceita ? selo('aceita', 'badge badge-primary') : null,
+        el('span', { class: 'font-semibold tabular-nums' }, reais(c.valor))),
+      el('p', { class: 'break-words text-xs opacity-70' }, [c.contato, `em ${dia(c.data)}`].filter(Boolean).join(' · ')),
+      c.obs && el('p', { class: 'text-sm opacity-70' }, c.obs),
+      el('div', { class: 'mt-1 flex flex-wrap gap-1' },
+        botao(c.aceita ? 'Desfazer aceite' : 'Aceitar esta', () => fazer(pedido(!c.aceita), c.aceita ? 'Aceite desfeito.' : 'Cotação aceita.'), 'btn btn-xs'),
+        botao('Editar', () => formCotacao(g, c), 'btn btn-xs btn-ghost'),
+        botao('Excluir', () => confirmar('Excluir cotação', `Excluir a cotação de ${c.prestador}?`, 'Excluir', { acao: 'excluir_cotacao', grupo: g.id, cotacao: c.id }), 'btn btn-xs btn-ghost text-error')));
+  }
+
+  function cartaoGrupo(g) {
+    const aceita = g.cotacoes.find(c => c.aceita);
+    const numeros = [['Previsto (referência)', faixa(g.previsto_min, g.previsto_max), g.sem_estimativa ? `${g.sem_estimativa} serviço(s) sem estimativa` : ''],
+      ['Planejado', g.planejado == null ? 'não definido' : reais(g.planejado), ''],
+      [aceita ? 'Cotação aceita' : 'Cotações', g.cotacoes.length ? faixa(...(aceita ? [aceita.valor, aceita.valor] : [g.cotacoes[0].valor, g.cotacoes.at(-1).valor])) : 'nenhuma',
+       g.cotacoes.length ? `${g.cotacoes.length} recebida(s)` : '']];
+    return dobra('g' + g.id, 'collapse collapse-arrow border border-primary/50 bg-base-100',
+      el('div', { class: 'flex flex-wrap items-center gap-2' },
+        el('span', { class: 'min-w-0 flex-1 basis-full break-words font-semibold sm:basis-0' }, g.titulo),
+        selo('grupo', 'badge badge-outline'), selo(g.base, aceita ? 'badge badge-success badge-soft' : 'badge badge-info badge-soft'),
+        el('span', { class: 'font-semibold tabular-nums text-primary' }, faixa(g.min, g.max))),
+      el('div', { class: 'grid gap-2 sm:grid-cols-3' }, numeros.map(([t, v, d]) => el('div', { class: 'rounded-box border border-base-300 p-2' },
+        el('div', { class: 'text-xs opacity-60' }, t), el('div', { class: 'font-bold tabular-nums' }, v), el('div', { class: 'text-xs opacity-60' }, d)))),
+      g.obs && el('p', { class: 'mt-2 text-sm opacity-70' }, g.obs),
+      el('div', { class: 'my-3 flex flex-wrap gap-2' },
+        botao('Adicionar cotação', () => formCotacao(g), 'btn btn-sm btn-primary'),
+        botao('Editar grupo', () => formGrupo(g.categoria, g)),
+        botao('Desfazer grupo', () => confirmar('Desfazer grupo', `Desfazer "${g.titulo}"? Os serviços voltam para a lista e as cotações deste grupo são apagadas.`,
+          'Desfazer', { acao: 'excluir_grupo', grupo: g.id }), 'btn btn-sm btn-ghost text-error')),
+      g.cotacoes.length ? el('ul', { class: 'mb-3 grid gap-2 lg:grid-cols-2' }, g.cotacoes.map(c => cartaoCotacao(g, c))) : null,
+      el('p', { class: 'mb-1 text-xs font-semibold uppercase tracking-wide opacity-60' }, 'Serviços deste grupo'),
+      el('div', { class: 'flex flex-col gap-2' }, dados.itens.filter(i => i.servico_grupo_id === g.id).map(subcategoria)));
+  }
+
+  const formItem = item => formulario({
+    titulo: 'Editar subcategoria', explicacao: item.nome,
+    secoes: [[null, [
+      { nome: 'quantidade', rotulo: `Quantidade (${item.unidade})`, valor: qtdTexto(item.quantidade), decimal: true, obrigatorio: true, inteiro: true,
+        ajuda: 'Uma quantidade mudada à mão não é trocada quando a lista é refeita a partir da planta.' },
+      { nome: 'obs', rotulo: 'Observações', tipo: 'area', valor: item.obs, inteiro: true },
+    ]]],
+    montar: v => ({ acao: 'editar_item', item: item.id, quantidade: numero(v.quantidade), obs: v.obs }),
+  });
+
+  const formEstimativa = item => formulario({
+    titulo: 'Estimativa do serviço', explicacao: `${item.nome}: valor por ${item.unidade}. A quantidade é ${qtdTexto(item.quantidade)}.`,
+    secoes: [[null, [
+      { nome: 'minimo', rotulo: 'Mínimo (R$)', valor: item.estimativa_min ?? '', decimal: true, obrigatorio: true },
+      { nome: 'maximo', rotulo: 'Máximo (R$)', valor: item.estimativa_max ?? '', decimal: true, obrigatorio: true },
+      { nome: 'fonte', rotulo: 'Fonte', tipo: 'url', valor: item.estimativa_fonte, inteiro: true, ajuda: 'Opcional: de onde veio o valor.' },
+    ]]],
+    montar: v => ({ acao: 'estimar', item: item.id, minimo: numero(v.minimo), maximo: numero(v.maximo), fonte: v.fonte }),
+  });
+
+  // ---------------------------------------------------------------- orçamento
+  const precoDe = p => {
+    const v = p.ofertas.map(o => o.preco);
+    return v.length ? faixa(Math.min(...v), Math.max(...v)) : 'sem preço';
+  };
+
+  function ofertasDe(p) {
+    if (!p.ofertas.length) return el('p', { class: 'text-sm opacity-60' }, 'Nenhum preço guardado.');
+    return el('ul', { class: 'divide-y divide-base-300' }, p.ofertas.map(o => el('li', { class: 'py-2' },
+      el('div', { class: 'flex flex-wrap items-center gap-x-3 gap-y-1' },
+        el('span', { class: 'font-semibold tabular-nums' }, reais(o.preco)),
+        web(o.url) ? el('a', { class: 'link link-primary', href: o.url, target: '_blank', rel: 'noopener noreferrer' }, o.loja) : el('span', {}, o.loja),
+        el('span', { class: 'text-xs opacity-60' }, `em ${dia(o.data)}`),
+        botao('Atualizar preço', () => formPreco(p, o), 'btn btn-xs btn-ghost ml-auto')),
+      o.historico.length > 1 && el('details', { class: 'text-xs opacity-70' }, el('summary', { class: 'cursor-pointer' }, `Histórico (${o.historico.length})`),
+        el('ul', { class: 'pl-4 pt-1' }, o.historico.map(h => el('li', {}, `${dia(h.data)}: ${reais(h.valor)}`)))))));
   }
 
   function opcao(item, p) {
-    const usar = el('input', { type: 'radio', name: 'item' + item.id, checked: !!p.escolhido,
-                               onchange: () => fazer({ acao: 'escolher', item: item.id, produto: p.id }) });
-    const ofertas = p.ofertas.map(o => {
-      const preco = campo('novo preço', { inputmode: 'decimal', size: 9 });
-      const antes = o.historico.slice(1).map(h => `${reais(h.valor)} em ${dia(h.data)}`).join('; ');
-      return el('div', { class: 'linha' },
-        el('b', {}, reais(o.preco)),
-        /^https?:\/\//.test(o.url) ? el('a', { href: o.url, target: '_blank', rel: 'noopener noreferrer' }, o.loja) : el('span', {}, o.loja),
-        el('span', { class: 'fraco' }, `${dia(o.data)}${antes ? ' · antes: ' + antes : ''}`),
-        preco, botao('Atualizar preço', () => fazer({ acao: 'preco', item: item.id, produto: p.nome, loja: o.loja, url: o.url, preco: numero(preco) })));
-    });
-    return el('div', { class: 'opcao' },
-      el('div', { class: 'linha' }, el('label', {}, usar, ' ', el('b', {}, p.nome)),
-        botao('Tirar deste item', () => fazer({ acao: 'desligar', item: item.id, produto: p.id }))),
-      ...ofertas);
+    const catalogo = dados.produtos.find(x => x.id === p.id) || p;
+    return el('div', { class: p.escolhido ? 'rounded-box border border-primary p-3' : 'rounded-box border border-base-300 p-3' },
+      el('div', { class: 'flex flex-wrap items-start gap-2' },
+        el('label', { class: 'flex min-w-0 flex-1 cursor-pointer items-start gap-2' },
+          el('input', { type: 'radio', class: 'radio radio-primary radio-sm mt-0.5', name: 'item' + item.id, checked: !!p.escolhido,
+                        onchange: () => fazer({ acao: 'escolher', item: item.id, produto: p.id }, 'Escolha salva.') }),
+          el('span', { class: 'break-words font-medium' }, p.nome)),
+        p.tipo && selo(p.tipo),
+        p.escolhido ? selo('escolhido', 'badge badge-primary') : null),
+      ofertasDe(catalogo),
+      el('div', { class: 'mt-1 flex flex-wrap gap-1' },
+        botao('Preço em outra loja', () => formPreco(catalogo), 'btn btn-xs'),
+        botao('Desvincular', () => fazer({ acao: 'desligar', item: item.id, produto: p.id }, 'Desvinculado. O produto continua no catálogo.'), 'btn btn-xs btn-ghost')));
   }
 
-  function novaOpcao(item) {
-    const usados = new Set(item.produtos.map(p => p.id));
-    const livres = dados.produtos.filter(p => p.categoria === item.categoria && !usados.has(p.id));
-    const existente = livres.length ? el('select', { 'aria-label': 'Produto já salvo' }, el('option', { value: '' }, 'ou um produto já salvo...'),
-      ...livres.map(p => el('option', { value: p.id }, p.nome))) : null;
-    const nome = campo('produto'), loja = campo('loja', { size: 14 }), preco = campo('preço', { inputmode: 'decimal', size: 9 }), url = campo('link', { type: 'url' });
-    return el('div', { class: 'linha' }, el('span', {}, 'Outra opção:'), nome, loja, preco, url,
-      botao('Salvar opção', () => {
-        if (!nome.value.trim()) return erro('Dê o nome do produto.');
-        fazer({ acao: 'preco', item: item.id, produto: nome.value, loja: loja.value, url: url.value, preco: numero(preco) });
-      }),
-      existente, existente && botao('Ligar', () => existente.value && fazer({ acao: 'ligar', item: item.id, produto: Number(existente.value) })));
+  function dobra(chave, classe, resumo, ...filhos) {
+    const d = el('details', { class: classe, open: abertos.has(chave) }, el('summary', { class: 'collapse-title' }, resumo),
+      el('div', { class: 'collapse-content' }, filhos));
+    d.addEventListener('toggle', () => d.open ? abertos.add(chave) : abertos.delete(chave));
+    return d;
   }
 
-  function linhaItem(item) {
+  function subcategoria(item) {
     const fora = item.removido || item.fora_da_planta;
-    const qtd = campo('quantidade', { inputmode: 'decimal', size: 6, value: String(item.quantidade).replace('.', ',') });
-    const marca = item.removido ? ' (removido)' : item.fora_da_planta ? ' (saiu da planta)' : '';
-    const opcoes = item.produtos.length > 1 && !item.produtos.some(p => p.escolhido) ? ` · ${item.produtos.length} opções em comparação` : '';
-    const lo = campo('mínimo', { inputmode: 'decimal', size: 8, value: item.estimativa_min ?? '' });
-    const hi = campo('máximo', { inputmode: 'decimal', size: 8, value: item.estimativa_max ?? '' });
-    return dobra('i' + item.id, 'item' + (fora ? ' fora' : ''),
-      [`${item.nome}${marca}`, el('span', {}, fora ? 'fora do total' : faixa(item.total_min, item.total_max) + opcoes)],
-      el('div', { class: 'linha' }, el('span', {}, 'Quantidade:'), qtd, el('span', {}, item.unidade),
-        botao('Salvar', () => fazer({ acao: 'quantidade', item: item.id, quantidade: numero(qtd) })),
-        botao(fora ? 'Voltar para a lista' : 'Remover', () => fazer({ acao: fora ? 'restaurar' : 'remover', item: item.id }))),
-      item.confirmar && el('div', { class: 'linha fraco' }, item.confirmar),
-      item.produtos.some(p => p.escolhido) && el('div', { class: 'linha' },
-        botao('Voltar a comparar todas', () => fazer({ acao: 'escolher', item: item.id, produto: null }))),
-      ...item.produtos.map(p => opcao(item, p)),
-      novaOpcao(item),
-      item.categoria === 'servicos' && el('div', { class: 'linha' }, el('span', {}, 'Estimativa por unidade:'), lo, hi,
-        botao('Salvar', () => fazer({ acao: 'estimar', item: item.id, minimo: numero(lo), maximo: numero(hi) }))));
+    const escolhido = item.produtos.some(p => p.escolhido);
+    const servico = ehServico(item.categoria);
+    const estado = item.removido ? selo('removido') : item.fora_da_planta ? selo('saiu da planta', 'badge badge-warning')
+      : escolhido ? selo('escolhido', 'badge badge-success badge-soft')
+      : item.produtos.length > 1 ? selo(`${item.produtos.length} opções`, 'badge badge-info badge-soft')
+      : item.total_min == null ? selo('sem preço', 'badge badge-warning badge-soft') : null;
+    return dobra('i' + item.id, fora ? 'collapse collapse-arrow border border-base-300 bg-base-100 opacity-60' : 'collapse collapse-arrow border border-base-300 bg-base-100',
+      el('div', { class: 'flex flex-wrap items-center gap-2' },
+        el('span', { class: 'min-w-0 flex-1 basis-full break-words font-medium sm:basis-0' }, item.nome),
+        el('span', { class: 'text-xs opacity-60' }, `${qtdTexto(item.quantidade)} ${item.unidade}`),
+        estado,
+        el('span', { class: 'font-semibold tabular-nums text-primary' }, fora ? 'fora do total' : faixa(item.total_min, item.total_max))),
+      item.confirmar && el('div', { class: 'alert alert-soft alert-warning mb-2 text-sm' }, item.confirmar),
+      item.obs && el('p', { class: 'mb-2 text-sm opacity-70' }, item.obs),
+      el('div', { class: 'mb-3 flex flex-wrap gap-2' },
+        !fora && !servico && botao('Vincular produto', () => formVincular(item), 'btn btn-sm btn-primary'),
+        !fora && !servico && botao('Cadastrar produto novo', () => formProduto(null, item)),
+        !fora && servico && botao('Estimativa', () => formEstimativa(item)),
+        botao('Editar', () => formItem(item)),
+        fora ? botao('Voltar para a lista', () => fazer({ acao: 'restaurar', item: item.id }))
+             : botao('Remover', () => fazer({ acao: 'remover', item: item.id }, 'Removido. Dá para trazer de volta.'), 'btn btn-sm btn-ghost text-error')),
+      item.produtos.length ? el('div', { class: 'grid gap-2 lg:grid-cols-2' }, item.produtos.map(p => opcao(item, p)))
+        : item.estimativa_min != null ? el('p', { class: 'text-sm' }, `Estimativa: ${faixa(item.estimativa_min, item.estimativa_max)} por ${item.unidade}.`)
+        : el('p', { class: 'text-sm opacity-60' }, servico ? 'Sem estimativa ainda.' : 'Nenhum produto vinculado ainda.'),
+      escolhido && item.produtos.length > 1 && botao('Voltar a comparar todas', () => fazer({ acao: 'escolher', item: item.id, produto: null }), 'btn btn-sm btn-ghost mt-2'));
+  }
+
+  function telaOrcamento() {
+    const ativos = dados.itens.filter(i => !i.removido && !i.fora_da_planta);
+    const numeros = [['Total parcial', faixa(dados.total_min, dados.total_max), `versão ${dados.versao}`],
+      ['Subcategorias', String(ativos.length), `${ativos.filter(i => i.produtos.some(p => p.escolhido)).length} com produto escolhido`],
+      ['Sem preço', String(dados.sem_preco), 'ficam fora do total']];
+    return [
+      el('div', { class: 'grid gap-2 sm:grid-cols-3' }, numeros.map(([t, v, d], i) => el('div', { class: 'rounded-box border border-base-300 bg-base-100 p-3' },
+        el('div', { class: 'text-xs opacity-60' }, t), el('div', { class: i === 0 ? 'text-lg font-bold tabular-nums text-primary' : 'text-lg font-bold' }, v),
+        el('div', { class: 'text-xs opacity-60' }, d)))),
+      el('div', { class: 'my-3 flex flex-wrap gap-2' },
+        botao('Nova subcategoria', () => formSubcategoria(), 'btn btn-sm btn-primary'),
+        botao('Nova categoria', formCategoria),
+        botao('Atualizar anexos', async () => {
+          try { await chamar('/api/acao', { acao: 'regerar' }); location.reload(); } catch (e) { avisar(e.message, true); }
+        }, 'btn btn-sm btn-ghost')),
+      el('div', { class: 'flex flex-col gap-2' }, dados.categorias.map(c => {
+        const itens = dados.itens.filter(i => i.categoria === c.chave);
+        const grupos = dados.grupos.filter(g => g.categoria === c.chave);
+        const soltos = itens.filter(i => !i.servico_grupo_id);
+        const novo = c.servico ? 'Novo serviço' : 'Nova subcategoria';
+        return dobra('c' + c.chave, 'collapse collapse-arrow border border-base-300 bg-base-200',
+          el('div', { class: 'flex flex-wrap items-center gap-2' },
+            el('span', { class: 'min-w-0 flex-1 text-base font-bold' }, c.nome), selo(String(itens.length)),
+            el('span', { class: 'font-semibold tabular-nums text-primary' }, faixa(...(dados.totais[c.chave] || [null, null])))),
+          itens.length ? [
+            c.servico && el('div', { class: 'mb-3 flex flex-wrap gap-2' }, botao('Agrupar serviços', () => formGrupo(c.chave), 'btn btn-sm btn-primary')),
+            el('div', { class: 'flex flex-col gap-2' }, grupos.map(cartaoGrupo), soltos.map(subcategoria)),
+            botao('+ ' + novo, () => formSubcategoria(c.chave), 'btn btn-sm btn-ghost mt-2')]
+            : vazio(c.servico ? 'Categoria sem serviços.' : 'Categoria sem subcategorias.',
+                botao(novo, () => formSubcategoria(c.chave), 'btn btn-sm btn-primary'),
+                !c.basica && botao('Excluir categoria', () => confirmar('Excluir categoria', `Excluir "${c.nome}"?`, 'Excluir', { acao: 'excluir_categoria', chave: c.chave }), 'btn btn-sm btn-ghost text-error')));
+      })),
+    ];
+  }
+
+  // ---------------------------------------------------------------- catálogo
+  function telaCatalogo() {
+    const onde = id => dados.itens.filter(i => i.produtos.some(p => p.id === id)).map(i => i.nome);
+    const grade = el('div', { class: 'grid gap-3 md:grid-cols-2' });
+    const procurar = el('input', { class: 'input input-sm w-full sm:w-64', type: 'search', value: busca, placeholder: 'Procurar por nome ou tipo', 'aria-label': 'Procurar produto' });
+    const porTipo = el('select', { class: 'select select-sm w-full sm:w-48', 'aria-label': 'Filtrar por tipo' },
+      el('option', { value: '' }, 'Todos os tipos'), tipos().map(t => el('option', { value: t, selected: t === tipoFiltro }, t)));
+    const filtrar = () => {
+      busca = procurar.value; tipoFiltro = porTipo.value;
+      const q = semAcento(busca.trim());
+      const achados = dados.produtos.filter(p => semAcento(p.nome + ' ' + p.tipo).includes(q) && (!tipoFiltro || p.tipo === tipoFiltro));
+      grade.replaceChildren(...achados.map(p => {
+        const usos = onde(p.id);
+        return el('article', { class: 'rounded-box border border-base-300 bg-base-100 p-3' },
+          el('div', { class: 'flex items-start gap-2' }, el('h3', { class: 'min-w-0 flex-1 break-words font-semibold' }, p.nome), p.tipo && selo(p.tipo)),
+          p.obs && el('p', { class: 'text-sm opacity-70' }, p.obs),
+          el('p', { class: 'text-xs opacity-60' }, usos.length ? 'Usado em: ' + usos.join(', ') : 'Ainda não vinculado.'),
+          ofertasDe(p),
+          el('div', { class: 'mt-2 flex flex-wrap gap-1' },
+            botao('Preço em outra loja', () => formPreco(p), 'btn btn-xs'),
+            botao('Editar', () => formProduto(p), 'btn btn-xs'),
+            !usos.length && botao('Excluir', () => confirmar('Excluir produto', `Excluir "${p.nome}" e o histórico de preços dele?`, 'Excluir', { acao: 'excluir_produto', produto: p.id }), 'btn btn-xs btn-ghost text-error')));
+      }));
+      if (!achados.length) grade.replaceChildren(el('div', { class: 'md:col-span-2' }, vazio(
+        dados.produtos.length ? 'Nenhum produto com esse filtro.' : 'O catálogo está vazio.',
+        botao('Cadastrar produto', () => formProduto(), 'btn btn-sm btn-primary'))));
+    };
+    procurar.oninput = porTipo.onchange = filtrar;
+    filtrar();
+    return [el('div', { class: 'mb-3 flex flex-wrap items-center gap-2' },
+      botao('Cadastrar produto', () => formProduto(), 'btn btn-sm btn-primary'), procurar, porTipo), grade];
+  }
+
+  // ---------------------------------------------------------------- preferências (quiz)
+  const temResposta = p => p.valor != null && p.valor !== '' && !(Array.isArray(p.valor) && !p.valor.length);
+  const valorTexto = v => (Array.isArray(v) ? v.join(', ') : v) || '(em branco)';
+  const quando = d => `${dia(d.slice(0, 10))} ${d.slice(11, 16)}`;
+  let progresso;
+
+  function mostrarProgresso() {
+    const feitas = dados.perguntas.filter(temResposta).length, total = dados.perguntas.length;
+    progresso.replaceChildren(
+      el('div', { class: 'flex flex-wrap items-baseline justify-between gap-2' },
+        el('h2', { class: 'text-lg font-bold' }, 'Suas preferências'),
+        el('span', { class: 'text-sm opacity-70' }, `${feitas} de ${total} respondidas`)),
+      el('progress', { class: 'progress progress-primary w-full', value: feitas, max: total, 'aria-label': 'Perguntas respondidas' }),
+      el('p', { class: 'text-sm opacity-70' }, 'Responda o que quiser, em qualquer ordem. Cada resposta é salva na hora, e a IA lê antes de perguntar de novo.'));
+  }
+
+  const formPergunta = () => formulario({
+    titulo: 'Nova pergunta', explicacao: 'Algo que você quer deixar registrado para a IA. Já pode responder.',
+    secoes: [[null, [
+      { nome: 'texto', rotulo: 'Pergunta ou assunto', obrigatorio: true, inteiro: true, ajuda: 'Ex.: Quero um cantinho de café?' },
+      { nome: 'resposta', rotulo: 'Sua resposta', tipo: 'area', inteiro: true },
+    ]]],
+    rotulo: 'Salvar pergunta', sucesso: 'Pergunta salva.', montar: v => ({ acao: 'nova_pergunta', texto: v.texto, resposta: v.resposta }),
+  });
+
+  function historico(chave) {
+    const p = dados.perguntas.find(x => x.chave === chave);
+    abrirModal('Respostas anteriores', p.texto,
+      el('ul', { class: 'mt-3 max-h-80 divide-y divide-base-300 overflow-y-auto' }, p.historico.map((h, i) => el('li', { class: 'flex items-center gap-3 py-2' },
+        el('div', { class: 'min-w-0 flex-1' }, el('div', { class: 'break-words' }, valorTexto(h.valor)),
+          el('div', { class: 'text-xs opacity-60' }, `${quando(h.quando)} · ${h.autor === 'ia' ? 'anotada pela IA' : 'respondida por você'}`)),
+        i === 0 ? selo('atual', 'badge badge-primary')
+                : botao('Voltar para esta', async () => { modal.close(); await fazer({ acao: 'restaurar_resposta', resposta: h.id }, 'Resposta restaurada.'); })))),
+      el('div', { class: 'modal-action' }, botao('Fechar', () => modal.close(), 'btn btn-ghost')));
+  }
+
+  function cartaoPergunta(inicial) {
+    const chave = inicial.chave, nome = 'q-' + chave, atual = inicial.valor;
+    const marcados = Array.isArray(atual) ? atual : atual ? [atual] : [];
+    const rodape = el('div', { class: 'mt-2 flex flex-wrap items-center gap-2 text-xs' });
+    const pintarRodape = p => rodape.replaceChildren(...[
+      temResposta(p) ? selo('respondida', 'badge badge-success badge-soft badge-sm') : selo('em aberto', 'badge badge-ghost badge-sm'),
+      p.historico.length > 1 && botao(`Histórico (${p.historico.length})`, () => historico(chave), 'btn btn-xs btn-ghost'),
+      temResposta(p) && inicial.tipo !== 'texto' && botao('Limpar', async () => { await fazer({ acao: 'responder', chave, valor: inicial.tipo === 'varias' ? [] : '' }, 'Resposta limpa.'); }, 'btn btn-xs btn-ghost'),
+      p.propria && botao('Remover pergunta', () => confirmar('Remover pergunta', `Remover "${p.texto}"?`, 'Remover', { acao: 'remover_pergunta', chave }), 'btn btn-xs btn-ghost text-error'),
+    ].filter(Boolean));
+    // salva sem redesenhar os campos, para não perder o foco nem o que está sendo digitado ao lado
+    const salvar = async valor => {
+      try {
+        dados = await chamar('/api/acao', { acao: 'responder', chave, valor });
+        pintarRodape(dados.perguntas.find(x => x.chave === chave));
+        mostrarProgresso();
+      } catch (e) { avisar('Não gravou: ' + e.message, true); }
+    };
+    let campos;
+    if (inicial.tipo === 'texto') {
+      campos = el('textarea', { class: 'textarea w-full', rows: 2, 'aria-label': inicial.texto, placeholder: 'Escreva aqui',
+                                onchange: ev => salvar(ev.target.value) }, String(atual || ''));
+    } else {
+      const varias = inicial.tipo === 'varias';
+      const outro = el('input', { class: 'input input-sm mt-2 w-full sm:w-80', placeholder: 'Outro (escreva)', 'aria-label': 'Outra resposta: ' + inicial.texto,
+                                  value: marcados.filter(v => !inicial.opcoes.includes(v)).join(', ') });
+      const caixas = inicial.opcoes.map(o => el('input', { type: varias ? 'checkbox' : 'radio', name: nome, value: o, checked: marcados.includes(o),
+        class: varias ? 'checkbox checkbox-primary checkbox-sm' : 'radio radio-primary radio-sm' }));
+      const enviar = () => {
+        const escolhidas = caixas.filter(c => c.checked).map(c => c.value);
+        const livre = outro.value.trim();
+        salvar(varias ? [...escolhidas, ...(livre ? [livre] : [])] : livre || escolhidas[0] || '');
+      };
+      caixas.forEach(c => c.onchange = () => { if (!varias) outro.value = ''; enviar(); });
+      outro.onchange = () => { if (!varias && outro.value.trim()) caixas.forEach(c => c.checked = false); enviar(); };
+      campos = el('div', {}, el('div', { class: 'flex flex-wrap gap-2' }, caixas.map(c => el('label',
+        { class: 'flex cursor-pointer items-center gap-2 rounded-field border border-base-300 px-3 py-2 has-checked:border-primary' }, c, c.value))), outro);
+    }
+    pintarRodape(inicial);
+    return el('fieldset', { class: 'rounded-box border border-base-300 bg-base-100 p-3' },
+      el('legend', { class: 'sr-only' }, inicial.texto),
+      el('p', { class: 'font-semibold', 'aria-hidden': 'true' }, inicial.texto),
+      inicial.ajuda && el('p', { class: 'text-xs opacity-60' }, inicial.ajuda),
+      el('div', { class: 'mt-2' }, campos), rodape);
+  }
+
+  function desenharQuiz() {
+    progresso = el('div', { class: 'mb-3' });
+    mostrarProgresso();
+    const secoes = [...new Set(dados.perguntas.map(p => p.secao))];
+    quiz.replaceChildren(progresso,
+      el('div', { class: 'mb-3' }, botao('Nova pergunta', formPergunta, 'btn btn-sm btn-primary')),
+      ...secoes.map(s => el('section', { class: 'mb-4' },
+        el('h3', { class: 'mb-2 text-xs font-semibold uppercase tracking-wide text-primary' }, s),
+        el('div', { class: 'flex flex-col gap-2' }, dados.perguntas.filter(p => p.secao === s).map(cartaoPergunta)))));
+  }
+
+  // a aba é criada aqui: o site publicado não a tem
+  function criarAba() {
+    const nav = document.querySelector('header nav'), main = document.querySelector('main');
+    const botaoAba = el('button', { role: 'tab', type: 'button', 'data-aba': 'preferencias', 'aria-selected': 'false' }, 'Preferências');
+    const secao = el('section', { id: 'preferencias', role: 'tabpanel', hidden: true });
+    nav.prepend(botaoAba);
+    main.append(secao);
+    document.head.append(el('style', {}, '@media (max-width:640px){header nav button{font-size:13px;padding-left:2px;padding-right:2px}}'));
+    const abrir = () => {
+      for (const s of main.querySelectorAll(':scope > section')) s.hidden = s !== secao;
+      for (const b of nav.querySelectorAll('button')) b.setAttribute('aria-selected', String(b === botaoAba));
+    };
+    nav.addEventListener('click', ev => {
+      const b = ev.target.closest('button');
+      if (b === botaoAba) { history.replaceState(null, '', '#preferencias'); abrir(); scrollTo(0, 0); }
+      else if (b) { secao.hidden = true; botaoAba.setAttribute('aria-selected', 'false'); }
+    });
+    const pelaUrl = () => {
+      if (location.hash === '#preferencias') abrir();
+      else { secao.hidden = true; botaoAba.setAttribute('aria-selected', 'false'); }
+    };
+    addEventListener('hashchange', pelaUrl);
+    pelaUrl();
+    return secao;
   }
 
   function desenhar() {
-    const caixa = el('div', { class: 'ed' });
-    caixa.append(el('div', { class: 'cartoes' }, el('div', { class: 'cartao total' },
-      el('small', {}, `Total parcial, versão ${dados.versao}`), el('b', {}, faixa(dados.total_min, dados.total_max)),
-      el('small', {}, `${dados.sem_preco} item(ns) sem preço, fora do total`))));
-    caixa.append(el('p', { class: 'nota' }, 'Suas mudanças são gravadas na hora. Os anexos e o site publicado só mudam quando gerados de novo. '),
-      el('p', { class: 'linha' }, botao('Atualizar anexos', async () => {
-        try { await chamar('/api/acao', { acao: 'regerar' }); location.reload(); } catch (e) { erro(e.message); }
-      })));
-    for (const [chave, titulo] of Object.entries(dados.categorias)) {
-      const nome = campo('nome do item'), q = campo('quantidade', { inputmode: 'decimal', size: 6, value: '1' });
-      const lista = dados.itens.filter(i => i.categoria === chave);
-      caixa.append(dobra('c' + chave, '', [`${titulo} (${lista.length})`, el('span', {}, faixa(...(dados.totais[chave] || [null, null])))],
-        ...lista.map(linhaItem),
-        el('div', { class: 'linha' }, el('span', {}, 'Novo item:'), nome, q,
-          botao('Adicionar', () => fazer({ acao: 'novo_item', categoria: chave, nome: nome.value, quantidade: numero(q) })))));
-    }
-    aba.replaceChildren(caixa);
+    desenharQuiz();
+    const guia = (chave, texto) => el('button', { role: 'tab', type: 'button', class: visao === chave ? 'tab tab-active' : 'tab',
+      'aria-selected': String(visao === chave), onclick: () => { visao = chave; desenhar(); } }, texto);
+    tela.replaceChildren(
+      el('div', { role: 'tablist', class: 'tabs tabs-box mb-3 w-fit' }, guia('orcamento', 'Orçamento'), guia('catalogo', `Catálogo de produtos (${dados.produtos.length})`)),
+      ...(visao === 'orcamento' ? telaOrcamento() : telaCatalogo()));
   }
 
-  chamar('/api/orcamento').then(j => { dados = j; desenhar(); })
-    .catch(e => aba.prepend(el('p', { class: 'nota' }, 'Não consegui abrir a edição: ' + e.message)));
+  try {
+    const [css, estado] = await Promise.all([fetch('/edicao.css').then(r => { if (!r.ok) throw new Error('falta o CSS'); return r.text(); }),
+                                             chamar('/api/orcamento')]);
+    dados = estado;
+    // regras @property não valem dentro do shadow root; vão para o documento
+    document.head.append(el('style', {}, (css.match(/@property [^{]+\{[^}]*\}/g) || []).join('\n')));
+    const envolver = (host, ...filhos) => host.attachShadow({ mode: 'open' }).append(el('style', {}, css),
+      el('div', { 'data-theme': 'apto', class: 'bg-transparent text-sm text-base-content' }, filhos));
+    tela = el('div');
+    quiz = el('div');
+    modal = el('dialog', { class: 'modal modal-bottom sm:modal-middle' });
+    aviso = el('div', { class: 'toast toast-end z-50', 'aria-live': 'polite' });
+    const sobre = el('div');                    // janelas e avisos ficam fora das abas, que podem estar escondidas
+    document.body.append(sobre);
+    envolver(sobre, modal, aviso);
+    envolver(aba, tela);
+    envolver(criarAba(), quiz);
+    desenhar();
+  } catch (e) {
+    aba.prepend(el('p', { class: 'nota' }, 'Não consegui abrir a edição: ' + e.message));
+  }
 })();

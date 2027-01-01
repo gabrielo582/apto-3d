@@ -22,6 +22,29 @@ echo '{"imovel": {"tipo": "apartamento", "pe_direito": 2.4}}' | python <skill>/s
 No PowerShell, prefira gravar o JSON num arquivo temporário (UTF-8) e passar o caminho no lugar do `-`.
 `--mostrar <projeto>` imprime a ficha inteira.
 
+## Preferências: o quiz
+
+Logo depois do `--novo`, use o quiz. Ele substitui as perguntas soltas sobre o que a construtora entrega, móveis,
+eletrodomésticos, estilo e orçamento. A pessoa escolhe como responder:
+
+- **Na tela:** rode `python <skill>/iniciar.py <projeto> --fundo` e mande abrir o endereço com `#preferencias`.
+- **Conversando:** você pergunta, em blocos curtos (uma seção por vez), e grava.
+
+```
+python <skill>/scripts/quiz.py <projeto>                    o que ainda falta, com as opções
+python <skill>/scripts/quiz.py <projeto> --respostas        o que já foi respondido
+python <skill>/scripts/quiz.py <projeto> --responder r.json {"sofa": "Sofá-cama", "cores": ["Branco", "Verde"]}
+python <skill>/scripts/quiz.py <projeto> --nova "pergunta" "resposta"
+```
+
+**Leia `--respostas` antes de perguntar qualquer coisa**, inclusive ao retomar um projeto, e não repita o que já
+está lá. A pessoa pode pular perguntas: pergunte só o que mudar o desenho ou o orçamento. Quando ela disser algo
+que vale para o projeto e não há pergunta para isso, guarde com `--nova`. Grave só o que ela disse.
+
+Use as respostas no trabalho: o que a construtora entrega sai do orçamento (`banco.py remover <projeto> <item>`,
+depois de confirmar com ela); cores, estilo e o que evitar valem na maquete; tecido, sofá, cama, pias, bancada,
+eletrodomésticos, marcas e voltagem guiam a busca de produtos; o teto de gasto é comparado com o total.
+
 ## 2. Conversar com a pessoa, nesta ordem
 
 Pergunte em blocos curtos, não tudo de uma vez. Anote o que ela responder direto na ficha.

@@ -9,6 +9,7 @@ import json, shutil, sys
 from pathlib import Path
 
 import banco
+import quiz
 
 FICHA = {
     "planta": {"arquivo": None, "origem": None, "observacao": ""},
@@ -107,8 +108,10 @@ def gravar(alvo, origem):
 
 
 def mostrar(alvo):
-    with banco.abrir(abrir_ficha(alvo)) as con:
-        print(json.dumps(banco.ler_ficha(con, FICHA), ensure_ascii=False, indent=2))
+    with quiz.abrir(abrir_ficha(alvo)) as con:
+        ficha = banco.ler_ficha(con, FICHA)
+        ficha["preferencias_do_quiz"] = quiz.resumo(con)
+    print(json.dumps(ficha, ensure_ascii=False, indent=2))
 
 
 def faltas(ficha):
@@ -142,9 +145,15 @@ def faltas(ficha):
 
 
 def checar(alvo):
-    with banco.abrir(abrir_ficha(alvo)) as con:
+    with quiz.abrir(abrir_ficha(alvo)) as con:
         ficha = banco.ler_ficha(con, FICHA)
+        respostas, total = quiz.respostas(con), len(quiz.perguntas(con))
+    ficha["o_que_construtora_entrega"] = ficha["o_que_construtora_entrega"] or respostas.get("construtora_entrega", [])
+    ficha["moveis_que_ja_tem"] = ficha["moveis_que_ja_tem"] or respostas.get("moveis_tem", "")
+    ficha["preferencias"]["orcamento_maximo"] = ficha["preferencias"].get("orcamento_maximo") or respostas.get("teto")
     obrig, avisos = faltas(ficha)
+    if len(respostas) < total:
+        avisos.append(f"quiz de preferências: {len(respostas)} de {total} respondidas (quiz.py)")
     area = sum((c.get("largura") or 0) * (c.get("comprimento") or 0) for c in ficha.get("comodos", []))
     print(f"Imóvel: {ficha['imovel'].get('nome') or '(sem nome)'}, {len(ficha.get('comodos', []))} cômodos, "
           f"{area:.1f} m² somados (sem paredes)")

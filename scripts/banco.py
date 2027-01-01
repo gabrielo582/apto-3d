@@ -5,16 +5,18 @@ Uso: python banco.py listar   <projeto> [--sem-preco]          itens da versão,
                                                                "produto": "...", "data": "AAAA-MM-DD"}]
      python banco.py estimar  <projeto> <item> <min> <max> [fonte]
      python banco.py escolher <projeto> <item> <produto | nenhum>
+     python banco.py remover  <projeto> <item>                     tira o item do total (dá para trazer de volta)
      python banco.py importar <projeto> <orcamento.json>
 <projeto> pode ser a pasta do imóvel ou a de uma versão (v1, v2...), que é a que vale; sem versão, a última."""
-import json, re, sqlite3, sys
+import json, re, sqlite3, sys, unicodedata
 from contextlib import contextmanager
 from datetime import date, datetime
 from pathlib import Path
 
 NOME = "dados.db"
 VERSAO = re.compile(r"v\d+")
-CATEGORIAS = ("servicos", "materiais", "eletrodomesticos", "moveis")
+CATEGORIAS = (("servicos", "Serviços (sessões)"), ("materiais", "Materiais de reforma"),   # as que o levantamento usa
+              ("eletrodomesticos", "Eletrodomésticos e derivados"), ("moveis", "Móveis"))
 LISTAS = ("o_que_construtora_entrega", "moveis_que_ja_tem", "moveis_desejados", "eletrodomesticos_desejados")
 
 ESQUEMA = """
@@ -23,6 +25,8 @@ CREATE TABLE IF NOT EXISTS comodo (id INTEGER PRIMARY KEY, ordem INTEGER NOT NUL
   comprimento REAL, extra TEXT NOT NULL DEFAULT '{}');
 CREATE TABLE IF NOT EXISTS ficha_lista (id INTEGER PRIMARY KEY, lista TEXT NOT NULL, ordem INTEGER NOT NULL,
   valor TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS categoria (chave TEXT PRIMARY KEY, nome TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  ordem INTEGER NOT NULL);                                                                -- item é a subcategoria
 CREATE TABLE IF NOT EXISTS loja (id INTEGER PRIMARY KEY, nome TEXT NOT NULL UNIQUE COLLATE NOCASE);
 CREATE TABLE IF NOT EXISTS produto (id INTEGER PRIMARY KEY, nome TEXT NOT NULL, categoria TEXT NOT NULL,
   obs TEXT NOT NULL DEFAULT '', criado_em TEXT NOT NULL, UNIQUE (categoria, nome));
@@ -42,6 +46,19 @@ CREATE TABLE IF NOT EXISTS item_produto (item_id INTEGER NOT NULL REFERENCES ite
   produto_id INTEGER NOT NULL REFERENCES produto ON DELETE CASCADE, escolhido INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (item_id, produto_id));
 CREATE UNIQUE INDEX IF NOT EXISTS um_escolhido ON item_produto (item_id) WHERE escolhido = 1;
+CREATE TABLE IF NOT EXISTS pergunta (id INTEGER PRIMARY KEY, chave TEXT NOT NULL UNIQUE, secao TEXT NOT NULL,
+  texto TEXT NOT NULL, ajuda TEXT NOT NULL DEFAULT '', tipo TEXT NOT NULL CHECK (tipo IN ('uma','varias','texto')),
+  opcoes TEXT NOT NULL DEFAULT '[]', ordem INTEGER NOT NULL DEFAULT 0, propria INTEGER NOT NULL DEFAULT 0,
+  ativa INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE IF NOT EXISTS resposta (id INTEGER PRIMARY KEY, pergunta_id INTEGER NOT NULL REFERENCES pergunta,  -- histórico
+  valor TEXT NOT NULL, autor TEXT NOT NULL CHECK (autor IN ('ia','pessoa')), criado_em TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS servico_grupo (id INTEGER PRIMARY KEY, versao TEXT NOT NULL, categoria TEXT NOT NULL,
+  titulo TEXT NOT NULL, planejado REAL, obs TEXT NOT NULL DEFAULT '', UNIQUE (versao, categoria, titulo));
+CREATE TABLE IF NOT EXISTS cotacao_servico (id INTEGER PRIMARY KEY,                       -- prestador e contato: nunca vão a público
+  grupo_id INTEGER NOT NULL REFERENCES servico_grupo ON DELETE CASCADE, prestador TEXT NOT NULL,
+  contato TEXT NOT NULL DEFAULT '', valor REAL NOT NULL CHECK (valor > 0), data TEXT NOT NULL,
+  obs TEXT NOT NULL DEFAULT '', aceita INTEGER NOT NULL DEFAULT 0);
+CREATE UNIQUE INDEX IF NOT EXISTS uma_aceita ON cotacao_servico (grupo_id) WHERE aceita = 1;
 CREATE TABLE IF NOT EXISTS projeto (chave TEXT PRIMARY KEY, valor TEXT NOT NULL);        -- nome do projeto, importações
 """
 
@@ -76,9 +93,24 @@ def abrir(projeto):
         con.execute("PRAGMA foreign_keys = ON")
         con.executescript(ESQUEMA)
         with con:
+            atualizar_esquema(con)
             yield con
     finally:
         con.close()
+
+
+def atualizar_esquema(con):
+    """leva bancos de versões anteriores ao formato atual e garante as categorias básicas"""
+    if "tipo" not in {r["name"] for r in con.execute("PRAGMA table_info(produto)")}:
+        con.execute("ALTER TABLE produto ADD COLUMN tipo TEXT NOT NULL DEFAULT ''")   # ex.: Cadeira
+    if "tipo" not in {r["name"] for r in con.execute("PRAGMA table_info(categoria)")}:
+        con.execute("ALTER TABLE categoria ADD COLUMN tipo TEXT NOT NULL DEFAULT 'produto'")
+        con.execute("UPDATE categoria SET tipo = 'servico' WHERE chave = 'servicos'")
+    if "servico_grupo_id" not in {r["name"] for r in con.execute("PRAGMA table_info(item)")}:
+        con.execute("ALTER TABLE item ADD COLUMN servico_grupo_id INTEGER REFERENCES servico_grupo ON DELETE SET NULL")
+    if not con.execute("SELECT 1 FROM categoria").fetchone():
+        con.executemany("INSERT INTO categoria (chave, nome, ordem, tipo) VALUES (?,?,?,?)",
+                        [(c, n, i, "servico" if c == "servicos" else "produto") for i, (c, n) in enumerate(CATEGORIAS)])
 
 
 def agora():
@@ -135,14 +167,61 @@ def achar_item(con, item):
     return r
 
 
-def registrar_preco(con, item, loja, valor, url="", produto="", data=None, autor="ia"):
-    """liga um produto ao item e acrescenta o preço ao histórico da oferta; devolve o id do produto"""
-    it = achar_item(con, item)
-    loja, url, produto = str(loja or "").strip(), str(url or "").strip(), str(produto or "").strip() or it["nome"]
+def categorias(con):
+    """{chave: nome}, na ordem de exibição"""
+    return {r["chave"]: r["nome"] for r in con.execute("SELECT chave, nome FROM categoria ORDER BY ordem")}
+
+
+def texto(v, nome, obrigatorio=True, limite=200):
+    v = str(v or "").strip()
+    if obrigatorio and not v:
+        raise ValueError(f"preencha: {nome}")
+    if len(v) > limite:
+        raise ValueError(f"{nome}: texto longo demais")
+    return v
+
+
+def eh_servico(con, categoria):
+    r = con.execute("SELECT tipo FROM categoria WHERE chave = ?", (categoria,)).fetchone()
+    return bool(r) and r["tipo"] == "servico"
+
+
+def nova_categoria(con, nome, tipo="produto"):
+    if tipo not in ("produto", "servico"):
+        raise ValueError("a categoria é de produtos ou de serviços")
+    nome = texto(nome, "nome da categoria", limite=60)
+    if con.execute("SELECT 1 FROM categoria WHERE nome = ?", (nome,)).fetchone():
+        raise ValueError("já existe uma categoria com esse nome")
+    sem_acento = unicodedata.normalize("NFKD", nome).encode("ascii", "ignore").decode().lower()
+    base = re.sub(r"[^a-z0-9]+", "-", sem_acento).strip("-") or "categoria"
+    chave, n = base, 2
+    while chave in categorias(con):
+        chave, n = f"{base}-{n}", n + 1
+    con.execute("INSERT INTO categoria (chave, nome, ordem, tipo) VALUES (?, ?, (SELECT COALESCE(MAX(ordem), 0) + 1 FROM categoria), ?)",
+                (chave, nome, tipo))
+    return chave
+
+
+def salvar_produto(con, nome, tipo="", obs="", produto=None):
+    """cadastra no catálogo, ou altera o produto informado"""
+    nome, tipo, obs = texto(nome, "nome do produto"), texto(tipo, "tipo", False, 60), texto(obs, "observação", False, 1000)
+    if con.execute("SELECT 1 FROM produto WHERE nome = ? COLLATE NOCASE AND id IS NOT ?", (nome, produto)).fetchone():
+        raise ValueError("já há um produto com esse nome no catálogo")
+    if produto is None:
+        return con.execute("INSERT INTO produto (nome, categoria, tipo, obs, criado_em) VALUES (?,'',?,?,?)",
+                           (nome, tipo, obs, agora())).lastrowid
+    if not con.execute("UPDATE produto SET nome = ?, tipo = ?, obs = ? WHERE id = ?", (nome, tipo, obs, produto)).rowcount:
+        raise ValueError(f"não há produto {produto}")
+    return produto
+
+
+def ofertar(con, produto, loja, valor, url="", data=None, autor="ia"):
+    """acrescenta um preço ao histórico do produto naquela loja"""
+    if not con.execute("SELECT 1 FROM produto WHERE id = ?", (produto,)).fetchone():
+        raise ValueError(f"não há produto {produto}")
+    loja, url = texto(loja, "loja", limite=80), texto(url, "link", False, 2000)
     data = data or date.today().isoformat()
     valor = numero(valor, "preço")
-    if not loja:
-        raise ValueError("falta a loja")
     if url and not url.startswith(("http://", "https://")):
         raise ValueError("o link deve começar com http:// ou https://")
     if autor == "ia" and not url:
@@ -150,17 +229,26 @@ def registrar_preco(con, item, loja, valor, url="", produto="", data=None, autor
     date.fromisoformat(data)
     con.execute("INSERT OR IGNORE INTO loja (nome) VALUES (?)", (loja,))
     loja_id = con.execute("SELECT id FROM loja WHERE nome = ?", (loja,)).fetchone()[0]
-    con.execute("INSERT OR IGNORE INTO produto (nome, categoria, criado_em) VALUES (?,?,?)",
-                (produto, it["categoria"], agora()))
-    pid = con.execute("SELECT id FROM produto WHERE categoria = ? AND nome = ?", (it["categoria"], produto)).fetchone()[0]
-    con.execute("INSERT OR IGNORE INTO oferta (produto_id, loja_id, url) VALUES (?,?,?)", (pid, loja_id, url))
+    con.execute("INSERT OR IGNORE INTO oferta (produto_id, loja_id, url) VALUES (?,?,?)", (produto, loja_id, url))
     oferta = con.execute("SELECT id FROM oferta WHERE produto_id = ? AND loja_id = ? AND url = ?",
-                         (pid, loja_id, url)).fetchone()[0]
+                         (produto, loja_id, url)).fetchone()[0]
     ultimo = con.execute("SELECT valor, data FROM preco WHERE oferta_id = ? ORDER BY data DESC, id DESC LIMIT 1",
                          (oferta,)).fetchone()
     if not ultimo or (ultimo["valor"], ultimo["data"]) != (valor, data):
         con.execute("INSERT INTO preco (oferta_id, valor, data, autor, criado_em) VALUES (?,?,?,?,?)",
                     (oferta, valor, data, autor, agora()))
+
+
+def registrar_preco(con, item, loja, valor, url="", produto="", data=None, autor="ia"):
+    """preço de um produto para um item: acha ou cadastra o produto, guarda o preço e liga os dois"""
+    it = achar_item(con, item)
+    nome = str(produto or "").strip()
+    # sem nome, o produto leva o do item e só vale na mesma categoria; com nome, é o do catálogo
+    r = con.execute("SELECT id FROM produto WHERE nome = ? COLLATE NOCASE AND (? OR categoria = ?) "
+                    "ORDER BY categoria = ? DESC, id", (nome or it["nome"], bool(nome), it["categoria"], it["categoria"])).fetchone()
+    pid = r[0] if r else con.execute("INSERT INTO produto (nome, categoria, criado_em) VALUES (?,?,?)",
+                                     (nome or it["nome"], it["categoria"], agora())).lastrowid
+    ofertar(con, pid, loja, valor, url, data, autor)
     ligar(con, item, pid)
     return pid
 
@@ -191,6 +279,85 @@ def estimar(con, item, minimo, maximo, fonte=""):
                 (lo, hi, fonte, item))
 
 
+# ------------------------------------------------------------------ serviços: grupos e cotações de prestadores
+def achar_grupo(con, grupo, versao):
+    r = con.execute("SELECT * FROM servico_grupo WHERE id = ? AND versao = ?", (grupo, versao)).fetchone()
+    if not r:
+        raise ValueError("não há esse grupo de serviços")
+    return r
+
+
+def salvar_grupo(con, versao, titulo, categoria, itens, planejado=None, obs="", grupo=None):
+    """cria ou altera um grupo; itens são os ids dos serviços que ficam nele"""
+    titulo, obs = texto(titulo, "título do grupo"), texto(obs, "observação", False, 1000)
+    planejado = None if planejado is None else numero(planejado, "valor planejado")
+    if grupo is not None:
+        categoria = achar_grupo(con, grupo, versao)["categoria"]
+    if not eh_servico(con, categoria):
+        raise ValueError("só categorias de serviços têm grupos")
+    if not itens:
+        raise ValueError("marque pelo menos um serviço")
+    for i in itens:
+        it = achar_item(con, i)
+        if it["versao"] != versao or it["categoria"] != categoria:
+            raise ValueError("há um serviço que não é desta categoria")
+    if con.execute("SELECT 1 FROM servico_grupo WHERE versao = ? AND categoria = ? AND titulo = ? AND id IS NOT ?",
+                   (versao, categoria, titulo, grupo)).fetchone():
+        raise ValueError("já existe um grupo com esse título")
+    if grupo is None:
+        grupo = con.execute("INSERT INTO servico_grupo (versao, categoria, titulo, planejado, obs) VALUES (?,?,?,?,?)",
+                            (versao, categoria, titulo, planejado, obs)).lastrowid
+    else:
+        con.execute("UPDATE servico_grupo SET titulo = ?, planejado = ?, obs = ? WHERE id = ?", (titulo, planejado, obs, grupo))
+    con.execute("UPDATE item SET servico_grupo_id = NULL WHERE servico_grupo_id = ?", (grupo,))
+    con.executemany("UPDATE item SET servico_grupo_id = ? WHERE id = ?", [(grupo, i) for i in itens])
+    return grupo
+
+
+def salvar_cotacao(con, versao, grupo, prestador, valor, contato="", data=None, obs="", aceita=False, cotacao=None):
+    achar_grupo(con, grupo, versao)
+    data = data or date.today().isoformat()
+    date.fromisoformat(data)
+    campos = (texto(prestador, "prestador"), texto(contato, "contato", False, 200), numero(valor, "valor da cotação"),
+              data, texto(obs, "observação", False, 1000), int(bool(aceita)))
+    if aceita:
+        con.execute("UPDATE cotacao_servico SET aceita = 0 WHERE grupo_id = ?", (grupo,))
+    if cotacao is None:
+        con.execute("INSERT INTO cotacao_servico (prestador, contato, valor, data, obs, aceita, grupo_id) VALUES (?,?,?,?,?,?,?)",
+                    (*campos, grupo))
+    elif not con.execute("UPDATE cotacao_servico SET prestador = ?, contato = ?, valor = ?, data = ?, obs = ?, aceita = ? "
+                         "WHERE id = ? AND grupo_id = ?", (*campos, cotacao, grupo)).rowcount:
+        raise ValueError("não há essa cotação")
+
+
+def grupos(con, versao):
+    """grupos da versão, com cotações e o valor que vale: cotação aceita, senão a faixa das cotações,
+    senão o valor planejado, senão a soma das estimativas dos serviços"""
+    saida = []
+    for r in con.execute("SELECT * FROM servico_grupo WHERE versao = ? ORDER BY id", (versao,)).fetchall():
+        g = dict(r)
+        g["cotacoes"] = [dict(c) for c in con.execute("SELECT * FROM cotacao_servico WHERE grupo_id = ? ORDER BY valor", (r["id"],))]
+        ativos = con.execute("SELECT * FROM item WHERE servico_grupo_id = ? AND removido = 0 AND fora_da_planta = 0 "
+                             "ORDER BY id", (r["id"],)).fetchall()
+        g["servicos"] = [{"nome": i["nome"], "quantidade": i["quantidade"], "unidade": i["unidade"]} for i in ativos]
+        com = [i for i in ativos if i["estimativa_min"] is not None]
+        g["previsto_min"] = sum(i["estimativa_min"] * i["quantidade"] for i in com) if com else None
+        g["previsto_max"] = sum(i["estimativa_max"] * i["quantidade"] for i in com) if com else None
+        g["sem_estimativa"] = len(ativos) - len(com)
+        aceitas = [c["valor"] for c in g["cotacoes"] if c["aceita"]]
+        valores = aceitas or [c["valor"] for c in g["cotacoes"]]
+        if valores:
+            g["min"], g["max"], g["base"] = min(valores), max(valores), "cotação aceita" if aceitas else "cotações"
+        elif g["planejado"] is not None:
+            g["min"], g["max"], g["base"] = g["planejado"], g["planejado"], "planejado"
+        elif com:
+            g["min"], g["max"], g["base"] = g["previsto_min"], g["previsto_max"], "estimativa"
+        else:
+            g["min"], g["max"], g["base"] = None, None, "sem preço"
+        saida.append(g)
+    return saida
+
+
 def ofertas(con, produto):
     saida = []
     for o in con.execute("SELECT o.id, o.url, l.nome AS loja FROM oferta o JOIN loja l ON l.id = o.loja_id "
@@ -209,7 +376,7 @@ def itens(con, versao):
     for r in con.execute("SELECT * FROM item WHERE versao = ? ORDER BY categoria, grupo, id", (versao,)):
         it = dict(r)
         it["produtos"] = [{**dict(p), "ofertas": ofertas(con, p["id"])} for p in con.execute(
-            "SELECT p.id, p.nome, ip.escolhido FROM item_produto ip JOIN produto p ON p.id = ip.produto_id "
+            "SELECT p.id, p.nome, p.tipo, p.obs, ip.escolhido FROM item_produto ip JOIN produto p ON p.id = ip.produto_id "
             "WHERE ip.item_id = ? ORDER BY p.id", (r["id"],))]
         saida.append(it)
     return saida
@@ -221,8 +388,8 @@ def lista(con, versao, nome="Projeto"):
     r = con.execute("SELECT valor FROM projeto WHERE chave = 'nome'").fetchone()
     saida = []
     for it in itens(con, versao):
-        if it["removido"] or it["fora_da_planta"]:
-            continue
+        if it["removido"] or it["fora_da_planta"] or it["servico_grupo_id"]:
+            continue                                        # os agrupados entram na linha do grupo
         valem = [p for p in it["produtos"] if p["escolhido"]] or it["produtos"]
         novo = {k: it[k] for k in ("categoria", "grupo", "nome", "unidade", "origem", "busca", "confirmar", "obs")}
         q = it["quantidade"]
@@ -234,7 +401,16 @@ def lista(con, versao, nome="Projeto"):
             novo["estimativa"] = {"min": it["estimativa_min"], "max": it["estimativa_max"],
                                   "fonte": it["estimativa_fonte"]}
         saida.append(novo)
-    return {"projeto": r[0] if r else nome, "itens": saida}
+    # do grupo saem só título, serviços e valor: nunca prestador, contato ou planejamento
+    for g in grupos(con, versao):
+        if not g["servicos"] and g["min"] is None:
+            continue
+        linha = {"categoria": g["categoria"], "nome": g["titulo"], "quantidade": 1, "unidade": "serviço",
+                 "servicos": g["servicos"], "grupo_id": g["id"], "cotacoes": []}
+        if g["min"] is not None:
+            linha["estimativa"] = {"min": g["min"], "max": g["max"]}
+        saida.append(linha)
+    return {"projeto": r[0] if r else nome, "categorias": categorias(con), "itens": saida}
 
 
 def gravar_lista(con, versao, nova, da_planta=True):
@@ -245,7 +421,7 @@ def gravar_lista(con, versao, nova, da_planta=True):
     vistos = set()
     for i in nova["itens"]:
         cat, nome = i["categoria"], i["nome"]
-        if cat not in CATEGORIAS:
+        if cat not in categorias(con):
             raise ValueError(f"categoria desconhecida: {cat}")
         con.execute("INSERT OR IGNORE INTO item (versao, categoria, nome, manual) VALUES (?,?,?,?)",
                     (versao, cat, nome, int(bool(i.get("manual")) or not da_planta)))
@@ -268,7 +444,7 @@ def gravar_lista(con, versao, nova, da_planta=True):
         for it in con.execute("SELECT * FROM item WHERE versao = ? AND manual = 0", (versao,)).fetchall():
             if it["id"] in vistos:
                 continue
-            seu = it["obs"] or it["quantidade_editada"] or it["removido"] or it["estimativa_min"] is not None or \
+            seu = it["servico_grupo_id"] or it["obs"] or it["quantidade_editada"] or it["removido"] or it["estimativa_min"] is not None or \
                 con.execute("SELECT 1 FROM item_produto WHERE item_id = ?", (it["id"],)).fetchone()
             if seu:
                 con.execute("UPDATE item SET fora_da_planta = 1 WHERE id = ?", (it["id"],))
@@ -277,10 +453,18 @@ def gravar_lista(con, versao, nova, da_planta=True):
 
 
 def copiar_versao(con, de, para):
-    """itens e opções passam para a nova versão; produtos e histórico de preços são compartilhados"""
+    """itens, opções e grupos passam para a nova versão; produtos e histórico de preços são compartilhados"""
+    novos = {}
+    for g in con.execute("SELECT * FROM servico_grupo WHERE versao = ?", (de,)).fetchall():
+        novos[g["id"]] = con.execute("INSERT INTO servico_grupo (versao, categoria, titulo, planejado, obs) VALUES (?,?,?,?,?)",
+                                     (para, g["categoria"], g["titulo"], g["planejado"], g["obs"])).lastrowid
+        con.execute("INSERT INTO cotacao_servico (grupo_id, prestador, contato, valor, data, obs, aceita) "
+                    "SELECT ?, prestador, contato, valor, data, obs, aceita FROM cotacao_servico WHERE grupo_id = ?",
+                    (novos[g["id"]], g["id"]))
     for it in con.execute("SELECT * FROM item WHERE versao = ?", (de,)).fetchall():
         dados = {k: it[k] for k in it.keys() if k != "id"}
         dados["versao"] = para
+        dados["servico_grupo_id"] = novos.get(dados["servico_grupo_id"])
         novo = con.execute(f"INSERT INTO item ({', '.join(dados)}) VALUES ({', '.join('?' * len(dados))})",
                            tuple(dados.values())).lastrowid
         con.execute("INSERT INTO item_produto SELECT ?, produto_id, escolhido FROM item_produto WHERE item_id = ?",
@@ -302,15 +486,21 @@ def importar_antigo(projeto, versao):
     """na primeira vez, traz o orcamento.json da versão (o arquivo fica onde está, como cópia)"""
     candidatos = [projeto / versao / "orcamento.json"]
     if versao == "v1":
-        candidatos += [projeto / "orcamento" / "orcamento.json", projeto / "orcamento.json"]
+        candidatos += [projeto / "orcamento" / "orcamento.json", projeto / "orcamento.json",
+                       projeto / "saida" / "orcamento.json"]
     arq = next((p for p in candidatos if p.is_file()), None)
     if not arq:
         return
-    with abrir(projeto) as con:
-        if con.execute("SELECT 1 FROM item WHERE versao = ?", (versao,)).fetchone() or \
-                con.execute("SELECT 1 FROM projeto WHERE chave = ?", (f"importado:{versao}",)).fetchone():
-            return
-        importar(con, versao, arq)
+    try:
+        with abrir(projeto) as con:
+            if con.execute("SELECT 1 FROM item WHERE versao = ?", (versao,)).fetchone() or \
+                    con.execute("SELECT 1 FROM projeto WHERE chave = ?", (f"importado:{versao}",)).fetchone():
+                return
+            importar(con, versao, arq)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        # um arquivo com defeito não pode derrubar a página nem o build: avisa e segue sem ele
+        print(f"aviso: não importei {arq} ({e}); corrija e rode migrar.py", file=sys.stderr)
+        return
     print(f"importado para o banco: {arq}", file=sys.stderr)
 
 
@@ -345,6 +535,9 @@ def main(args):
                     for p in it["produtos"]:
                         precos = ", ".join(f"{o['loja']} {o['preco']:.2f} ({o['data']})" for o in p["ofertas"])
                         print(f"        {'*' if p['escolhido'] else '-'} produto {p['id']}: {p['nome']}: {precos}")
+                for g in [] if "--sem-preco" in resto else grupos(con, versao):
+                    valor = "sem preço" if g["min"] is None else f"{g['min']:.2f}-{g['max']:.2f}"
+                    print(f"grupo de serviços {g['id']}: {g['titulo']} ({len(g['servicos'])} serviços) {valor} [{g['base']}]")
             elif cmd == "preco" and len(resto) == 1:
                 texto = sys.stdin.read() if resto[0] == "-" else Path(resto[0]).read_text(encoding="utf-8-sig")
                 dados = json.loads(texto)
@@ -356,6 +549,9 @@ def main(args):
                 estimar(con, int(resto[0]), float(resto[1]), float(resto[2]), *resto[3:])
             elif cmd == "escolher" and len(resto) == 2:
                 escolher(con, int(resto[0]), None if resto[1] == "nenhum" else int(resto[1]))
+            elif cmd == "remover" and len(resto) == 1:
+                achar_item(con, int(resto[0]))
+                con.execute("UPDATE item SET removido = 1 WHERE id = ?", (int(resto[0]),))
             elif cmd == "importar" and len(resto) == 1:
                 importar(con, versao, resto[0])
                 print("importado para a versão", versao)

@@ -87,19 +87,50 @@ apto-3d-projetos/
     v2/               a próxima versão
 ```
 
+## Quiz de preferências
+
+Logo no começo, um quiz curto registra o que a construtora entrega, estilo, cores, móveis, eletrodomésticos e
+quanto gastar. Responda conversando com a IA ou na aba **Preferências** (`iniciar.py`, que já abre um projeto
+ainda sem desenhos). As respostas ficam em `dados.db` com histórico, dá para voltar a uma anterior e acrescentar
+as suas próprias perguntas. As perguntas da skill estão em `assets/onboarding/perguntas.json`.
+
 ## Editar o orçamento
 
-Com o servidor local ligado (`iniciar.py`), a aba **Orçamento** permite mudar preços e quantidades, salvar mais
-de uma opção de produto por item, com loja e link, ver o histórico de preços e marcar a escolhida. Tudo fica em
+Com o servidor local ligado (`iniciar.py`), a aba **Orçamento** tem categorias e subcategorias (por exemplo,
+Móveis → Cadeira (Sala)) e um **catálogo de produtos** à parte. Cada produto guarda lojas, links e histórico de
+preços, pode ser vinculado a várias subcategorias, e você marca o escolhido. Tudo fica em
 `dados.db`. A edição não vai para o link público nem para o site gerado.
+
+**Serviços** têm cadastro próprio: agrupe o que o mesmo profissional faz, informe o valor planejado e lance as
+cotações recebidas, com o contato de cada prestador. O grupo vale pela cotação aceita; sem ela, pelas cotações, pelo
+planejado ou pela estimativa.
+
+**O que vai a público:** só categoria, item ou título do grupo (com os serviços e m²) e o valor atual. Lojas, links,
+histórico de preços, observações, prestadores, contatos e o quiz ficam no seu computador.
 
 ```mermaid
 erDiagram
+    CATEGORIA ||--o{ ITEM : "agrupa (item = subcategoria)"
     ITEM }o--o{ PRODUTO : "opções (item_produto)"
     PRODUTO ||--o{ OFERTA : "é vendido em"
     LOJA ||--o{ OFERTA : tem
     OFERTA ||--o{ PRECO : "histórico"
+    CATEGORIA ||--o{ SERVICO_GRUPO : "de serviços"
+    SERVICO_GRUPO ||--o{ ITEM : "agrupa serviços"
+    SERVICO_GRUPO ||--o{ COTACAO_SERVICO : recebe
 ```
+
+## Já usava uma versão anterior?
+
+Os dados agora ficam em SQLite. Atualize a skill (`git pull`) e rode, apontando para a pasta dos seus projetos:
+
+```
+python ~/.claude/skills/planta-apartamento/scripts/migrar.py caminho/dos/projetos --simular
+python ~/.claude/skills/planta-apartamento/scripts/migrar.py caminho/dos/projetos
+```
+
+Os arquivos `.json` continuam onde estão, e nada que já esteja no banco é sobrescrito. Também dá para pedir à
+IA: "migre meus projetos antigos para o banco".
 
 ## Publicar num site seu
 
@@ -178,3 +209,5 @@ O orçamento pode ser feito com móveis planejados ou, para gastar menos, com m�
 Código desta skill sob a [licença MIT](LICENSE). O Three.js, incluído em
 `assets/visualizador/vendor`, também é MIT. Os programas do ArtCraft têm as próprias licenças e não são
 distribuídos aqui.
+
+O estilo do editor é gerado com [Tailwind CSS](https://tailwindcss.com) e [daisyUI](https://daisyui.com), ambos MIT. O CSS já vai compilado.

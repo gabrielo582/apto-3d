@@ -1,0 +1,46 @@
+/* Fonte do edicao.css (editor do orçamento). O CSS compilado já vem na skill: quem usa não precisa disto.
+   Para mudar o visual: numa pasta temporária, junte este arquivo, o edicao.js, o Tailwind CSS 4 (executável
+   "standalone") e daisyui.mjs + daisyui-theme.mjs (releases do daisyUI 5) e rode
+   tailwindcss -i edicao.tailwind.css -o edicao.css --minify */
+@import "tailwindcss" source(none);
+@source "./edicao.js";
+
+@plugin "./daisyui.mjs" {
+  themes: false;
+  logs: false;
+}
+
+/* cores iguais às da página do projeto */
+@plugin "./daisyui-theme.mjs" {
+  name: "apto";
+  default: true;
+  color-scheme: dark;
+  --color-base-100: #211f1c;
+  --color-base-200: #1b1a17;
+  --color-base-300: #3d3933;
+  --color-base-content: #eeeae3;
+  --color-primary: #e0b14a;
+  --color-primary-content: #161513;
+  --color-secondary: #a9a398;
+  --color-secondary-content: #161513;
+  --color-accent: #7fb7a4;
+  --color-accent-content: #10201b;
+  --color-neutral: #35322d;
+  --color-neutral-content: #eeeae3;
+  --color-info: #7db4e0;
+  --color-info-content: #0e1c28;
+  --color-success: #8cc98a;
+  --color-success-content: #10200f;
+  --color-warning: #e8a95b;
+  --color-warning-content: #24180a;
+  --color-error: #e5776a;
+  --color-error-content: #280c08;
+  --radius-selector: 0.5rem;
+  --radius-field: 0.5rem;
+  --radius-box: 0.75rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+}

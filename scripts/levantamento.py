@@ -5,6 +5,7 @@ import json, math, re, sys
 from pathlib import Path
 
 import banco
+import quiz
 
 PERDA = 1.10
 CONSTRUTORA = "conferir se a construtora já entrega"
@@ -379,6 +380,12 @@ def main(args):
     pasta, versao = banco.localizar(args[1])
     pasta.mkdir(parents=True, exist_ok=True)
     banco.importar_antigo(pasta, versao)                       # preços colhidos antes do banco não se perdem
+    if (pasta / banco.NOME).is_file():
+        with quiz.abrir(pasta) as con:
+            preferencia = str(quiz.respostas(con).get("moveis_tipo", ""))
+        if preferencia.startswith("Modulares") and not modulares:
+            modulares = True
+            print("quiz: a pessoa prefere móveis modulares")
     lista = levantar(dados, modulares)
     with banco.abrir(pasta) as con:
         banco.gravar_lista(con, versao, lista)

@@ -75,51 +75,37 @@ def faixa(lo, hi):
     return orcamento.reais(lo) if lo == hi else f"{orcamento.reais(lo)} a {orcamento.reais(hi)}"
 
 
-def link(url, texto):
-    # só http(s): o endereço vem da lista, que foi preenchida com o que se leu na internet
-    if not str(url).startswith(("http://", "https://")):
-        return ""
-    return f'<a href="{e(url)}" target="_blank" rel="noopener noreferrer">{e(texto)}</a>'
-
-
-def aba_orcamento(linhas):
+def aba_orcamento(linhas, categorias=None):
     if linhas is None:
         return ('<p class="nota">Ainda não há orçamento para este projeto. Peça à IA: "faça o orçamento deste '
                 'imóvel" (etapa 4 da skill).</p>')
     def soma(ls):
         com = [l for l in ls if l["total_min"] is not None]
         return (sum(l["total_min"] for l in com), sum(l["total_max"] for l in com)) if com else (None, None)
+    # esta aba é a que vai a público: só item, quantidade e valor atual
     sem = sum(l["total_min"] is None for l in linhas)
-    datas = sorted({c["data"] for l in linhas for c in l["cotacoes"]})
     partes = ['<div class="cartoes">',
               f'<div class="cartao total"><small>Total parcial</small><b>{e(faixa(*soma(linhas)))}</b>'
               f'<small>{sem} item(ns) sem preço, fora do total</small></div>']
-    grupos = [(k, nome, [l for l in linhas if l["categoria"] == k]) for k, nome in orcamento.CATEGORIAS.items()]
+    grupos = [(k, nome, [l for l in linhas if l["categoria"] == k]) for k, nome in (categorias or orcamento.CATEGORIAS).items()]
     grupos = [g for g in grupos if g[2]]
     for _, nome, ls in grupos:
         falta = sum(l["total_min"] is None for l in ls)
         partes.append(f'<div class="cartao"><small>{e(nome)}</small><b>{e(faixa(*soma(ls)))}</b>'
                       f'<small>{len(ls)} itens, {falta} sem preço</small></div>')
-    quando = ", ".join("/".join(reversed(d.split("-"))) for d in datas) or "sem cotações"
-    partes.append(f'</div><p class="nota">Preços consultados em: {e(quando)}. Eles mudam; confira antes de comprar. '
-                  'Serviços são estimativas. Frete e montagem só entram se a loja os incluir.</p>')
+    partes.append('</div><p class="nota">Valores estimados. Preços mudam; confira antes de fechar.</p>')
     for _, nome, ls in grupos:
         total = faixa(*soma(ls))
         falta = sum(l["total_min"] is None for l in ls)
         aviso = f" ({falta} sem preço, fora do total)" if falta else ""
         partes.append(f'<details><summary>{e(nome)} ({len(ls)})<span>{e(total)}</span></summary><table><thead><tr><th>Item</th><th>Qtd.</th>'
-                      '<th>Unitário</th><th>Total</th></tr></thead><tbody>')
+                      '<th>Valor</th></tr></thead><tbody>')
         for l in ls:
-            fontes = [link(c["url"], f'{c["loja"]} {orcamento.reais(c["preco"])}')
-                      or e(f'{c["loja"]} {orcamento.reais(c["preco"])}') for c in l["cotacoes"]]
-            fontes.append(link(l["fonte"], "referência da estimativa"))
-            nota = "; ".join(x for x in (l["confirmar"], l["obs"]) if x)
-            detalhe = "".join(f"<small>{x}</small>" for x in (" · ".join(f for f in fontes if f), e(nota)) if x)
-            partes.append(f'<tr class="{"sem" if l["total_min"] is None else ""}"><td>{e(l["nome"])}{detalhe}</td>'
+            inclui = "".join(f'<small>{e(s["nome"])}: {s["quantidade"]:g} {e(s["unidade"])}</small>' for s in l["servicos"])
+            partes.append(f'<tr class="{"sem" if l["total_min"] is None else ""}"><td>{e(l["nome"])}{inclui}</td>'
                           f'<td class="n" data-r="Qtd.">{e(str(l["quantidade"]))} {e(l["unidade"])}</td>'
-                          f'<td class="n" data-r="Unitário">{e(faixa(l["unit_min"], l["unit_max"]) if l["total_min"] is not None else "—")}</td>'
-                          f'<td class="n" data-r="Total">{e(faixa(l["total_min"], l["total_max"]))}</td></tr>')
-        partes.append(f'</tbody><tfoot><tr><td colspan="3">Total de {e(nome)}{aviso}</td>'
+                          f'<td class="n" data-r="Valor">{e(faixa(l["total_min"], l["total_max"]))}</td></tr>')
+        partes.append(f'</tbody><tfoot><tr><td colspan="2">Total de {e(nome)}{aviso}</td>'
                       f'<td class="n">{e(total)}</td></tr></tfoot></table></details>')
     return "".join(partes)
 
@@ -137,14 +123,17 @@ def ler_orcamento(arq):
     return lista, orcamento.montar(lista)
 
 
-def main(saida, descricao=None, arq_orcamento=None, com_orcamento=True, destino=None):
+def main(saida, descricao=None, arq_orcamento=None, com_orcamento=True, destino=None, vazia=False):
     saida = Path(saida).resolve()
     pub = Path(destino) if destino else saida / "publicar"
     pub.mkdir(parents=True, exist_ok=True)
-    nome = json.loads((saida / "projeto.json").read_text(encoding="utf-8"))["nome"]
+    if vazia and not (saida / "projeto.json").is_file():
+        nome = banco.localizar(saida)[0].name
+    else:
+        nome = json.loads((saida / "projeto.json").read_text(encoding="utf-8"))["nome"]
     plantas = sorted(saida.glob("planta_*.png"))
     fotos = sorted((saida / "fotos").glob("*.png"), key=lambda f: (not f.stem.startswith("geral"), f.stem))
-    if not plantas and not fotos:
+    if not plantas and not fotos and not vazia:          # vazia: projeto novo, só com preferências e orçamento
         raise SystemExit("nada para publicar: rode montar.py antes")
     lista = linhas = None
     if com_orcamento and arq_orcamento:
@@ -160,7 +149,7 @@ def main(saida, descricao=None, arq_orcamento=None, com_orcamento=True, destino=
         tmp = Path(tmp)
         planilhas = []
         if linhas is not None:
-            orcamento.escrever(lista, linhas, tmp)
+            orcamento.escrever_publico(lista, linhas, tmp)
             planilhas = [tmp / "orcamento.csv", tmp / "orcamento.md"]
         dxfs = [p.with_suffix(".dxf") for p in plantas if p.with_suffix(".dxf").is_file()]
 
@@ -175,7 +164,8 @@ def main(saida, descricao=None, arq_orcamento=None, com_orcamento=True, destino=
                     z.write(f, f"{nome}/{f.name}")
         mb = tamanho((pub / "projeto.zip").stat().st_size)
 
-        corpo = []
+        corpo = [] if plantas or fotos else ['<!--vazia--><p class="nota">Ainda não há plantas nem fotos. Comece pela '
+                                             'aba <a href="#preferencias">Preferências</a>.</p>']
         if plantas:
             corpo.append('<h2>Plantas</h2><div class="grade">')
             corpo += [figura(f, f, "planta") for f in plantas]
@@ -203,9 +193,9 @@ def main(saida, descricao=None, arq_orcamento=None, com_orcamento=True, destino=
             anexos.append("</ul>")
         if planilhas:
             anexos += ['<h2>Orçamento</h2><ul class="anexos">', arquivo("Planilha para o Excel (CSV)", planilhas[0]),
-                       arquivo("Relatório completo (Markdown)", planilhas[1]), "</ul>"]
+                       arquivo("Resumo (Markdown)", planilhas[1]), "</ul>"]
 
-        partes = {"__TITULO__": e(nome), "__FOTOS__": "".join(corpo), "__ORCAMENTO__": aba_orcamento(linhas),
+        partes = {"__TITULO__": e(nome), "__FOTOS__": "".join(corpo), "__ORCAMENTO__": aba_orcamento(linhas, (lista or {}).get("categorias")),
                   "__ANEXOS__": "".join(anexos)}
         # uma passada só: um texto do projeto que contenha "__ANEXOS__" não é substituído de novo
         pagina = re.sub("|".join(partes), lambda m: partes[m[0]], PAGINA.read_text(encoding="utf-8"))

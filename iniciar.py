@@ -57,12 +57,12 @@ def achar(alvo):
     return None, None, None
 
 
-def montar_galeria(saida):
+def montar_galeria(saida, vazia=False):
     """cria a página das fotos se ainda não existir e houver o que mostrar"""
     sys.path.insert(0, str(AQUI / "scripts"))
     import galeria
-    print("Montando a galeria de fotos...", flush=True)
-    galeria.main(saida)
+    print("Montando a página do projeto...", flush=True)
+    galeria.main(saida, vazia=vazia)
     return saida / "publicar"
 
 
@@ -97,8 +97,18 @@ def principal():
     if "--parar" in flags:
         return desligar()
     galeria, modelo, saida = achar(resto[0] if resto else None)
-    if saida and not galeria and (list(saida.glob("planta_*.png")) or list((saida / "fotos").glob("*.png"))) \
-            and (saida / "projeto.json").is_file():
+    import banco
+    if not (galeria or modelo or saida):                          # projeto novo, ainda sem desenhos
+        alvo = Path(resto[0] if resto else Path.cwd()).expanduser().resolve()
+        pasta = versao_atual(alvo) if alvo.is_dir() else alvo
+        if banco.VERSAO.fullmatch(pasta.name) and (pasta.parent / banco.NOME).is_file():
+            saida = pasta / "saida"
+            saida.mkdir(exist_ok=True)
+            galeria = montar_galeria(saida, vazia=True)
+    desenhos = saida and (list(saida.glob("planta_*.png")) or list((saida / "fotos").glob("*.png")))
+    if galeria and desenhos and "<!--vazia-->" in (galeria / "galeria.html").read_text(encoding="utf-8"):
+        galeria = None                                            # já há o que mostrar: refaz a página
+    if saida and not galeria and desenhos and (saida / "projeto.json").is_file():
         galeria = montar_galeria(saida)
     if galeria:
         print("Fotos:    ", galeria / "galeria.html")

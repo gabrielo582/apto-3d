@@ -84,6 +84,21 @@ originais. Preencha a ficha com o que eles informam e pergunte só o que faltar.
 (levantamento, página, build), os scripts partem do que está no banco, inclusive o que a pessoa editou na página.
 Projetos antigos, com os arquivos JSON, são importados na primeira vez; os arquivos ficam como cópia.
 
+**Quem já usava a skill** (projetos com `orcamento.json` ou `ficha.json`): depois de atualizar, rode na pasta de
+trabalho da pessoa, primeiro simulando:
+
+```
+python <skill>/scripts/migrar.py <pasta> --simular
+python <skill>/scripts/migrar.py <pasta>
+```
+
+Ele importa o que achar, sem alterar nem apagar os originais e sem sobrescrever o banco. Se aparecer `ERRO`,
+mostre o motivo à pessoa, corrija o arquivo com o sim dela e rode de novo.
+
+**Preferências da pessoa:** antes de perguntar qualquer coisa, rode `python scripts/quiz.py <projeto> --respostas`.
+O quiz (`references/onboarding.md`) pode ser respondido na conversa ou na aba Preferências do servidor local, fica
+no `dados.db` com o histórico de cada resposta e aceita perguntas da própria pessoa.
+
 ## Coletar antes de desenhar
 
 Peça o que existir: planta do corretor ou da construtora (foto serve), medidas feitas com trena, fotos dos
@@ -124,9 +139,19 @@ plantas em imagem e DXF, planilha). Não escreva uma página nova por projeto: o
 `assets/galeria/pagina.html` e quem a preenche é o `scripts/galeria.py`. Depois de mudar fotos ou orçamento,
 rode o `galeria.py` de novo. O orçamento vem do banco.
 
-No servidor local, a aba **Orçamento é editável**: a pessoa muda preço e quantidade, guarda várias opções de
-produto por item (com loja, link e histórico), marca a escolhida, adiciona e remove itens. Sem escolha, o total
-vai do preço menor ao maior entre as opções. A edição não existe no link público nem no `build/`.
+No servidor local, a aba **Orçamento é editável**. Há **categorias** (Móveis...; dá para criar outras) e, dentro
+delas, **subcategorias** (os itens: Cadeira (Sala), Remo...). O **catálogo de produtos** é uma lista à parte: cada
+produto tem tipo, lojas, links e histórico de preços, e pode ser vinculado a várias subcategorias, com uma opção
+marcada como escolhida. Sem escolha, o total vai do menor ao maior preço. A edição não existe no link público nem
+no `build/`.
+
+**Serviços não levam produto.** Categorias são de produtos ou de serviços. Em serviços, a pessoa **agrupa** o que o
+mesmo profissional faz (título, valor planejado) e lança **cotações** (prestador, contato, valor, data, o que inclui).
+O valor do grupo é: cotação aceita; senão a faixa das cotações; senão o planejado; senão a soma das estimativas.
+Contato de prestador é dado pessoal: não copie para arquivos, mensagens nem para o que vai a público.
+
+**O que vai a público** (página, link, zip e build): categoria, nome do item ou título do grupo, serviços com suas
+quantidades e o valor atual. Nunca loja, link, histórico de preços, observação, prestador, contato ou o quiz.
 
 **O jeito simples:** o `iniciar.py`, na raiz desta skill, só precisa do Python. Procura o projeto na pasta atual
 (ou em `./saida`), monta a galeria se faltar, sobe o servidor e abre o navegador.
