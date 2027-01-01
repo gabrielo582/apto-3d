@@ -327,10 +327,13 @@ def main():
         if not publico:
             pasta, versao = banco.localizar(galeria.parent)
             try:
+                if (pasta / banco.NOME).is_file():
+                    for feita in banco.atualizar(pasta):
+                        print("banco atualizado:", feita, flush=True)
                 banco.importar_antigo(pasta, versao)
                 if (pasta / banco.NOME).is_file():
                     api.ORCAMENTO = (pasta, versao)
-            except (OSError, ValueError, KeyError) as e:
+            except (OSError, ValueError, KeyError, RuntimeError) as e:
                 print("edição do orçamento desligada:", e, flush=True)
     if modelo:
         modelo = Path(modelo).resolve()

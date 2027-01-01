@@ -194,6 +194,7 @@ def pendente(x, y, base=1.62, d=.20):
 
 def foto(nome, olho, alvo, fov=1.3, maquete=False):
     """câmera em metros. maquete=True fotografa o modelo com as paredes cortadas"""
+    nome = "".join(c if c.isalnum() or c in "_- " else "_" for c in str(nome))   # vira nome de arquivo
     P["fotos"].append({"nome": nome, "olho": olho, "alvo": alvo, "fov": fov, "maquete": maquete})
 
 

@@ -13,54 +13,15 @@ from contextlib import contextmanager
 from datetime import date, datetime
 from pathlib import Path
 
+import migracao
+
 NOME = "dados.db"
 VERSAO = re.compile(r"v\d+")
 CATEGORIAS = (("servicos", "Serviços (sessões)"), ("materiais", "Materiais de reforma"),   # as que o levantamento usa
               ("eletrodomesticos", "Eletrodomésticos e derivados"), ("moveis", "Móveis"))
 LISTAS = ("o_que_construtora_entrega", "moveis_que_ja_tem", "moveis_desejados", "eletrodomesticos_desejados")
 
-ESQUEMA = """
-CREATE TABLE IF NOT EXISTS ficha (chave TEXT PRIMARY KEY, valor TEXT NOT NULL);          -- planta, imovel, preferencias, obs
-CREATE TABLE IF NOT EXISTS comodo (id INTEGER PRIMARY KEY, ordem INTEGER NOT NULL, nome TEXT, largura REAL,
-  comprimento REAL, extra TEXT NOT NULL DEFAULT '{}');
-CREATE TABLE IF NOT EXISTS ficha_lista (id INTEGER PRIMARY KEY, lista TEXT NOT NULL, ordem INTEGER NOT NULL,
-  valor TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS categoria (chave TEXT PRIMARY KEY, nome TEXT NOT NULL UNIQUE COLLATE NOCASE,
-  ordem INTEGER NOT NULL);                                                                -- item é a subcategoria
-CREATE TABLE IF NOT EXISTS loja (id INTEGER PRIMARY KEY, nome TEXT NOT NULL UNIQUE COLLATE NOCASE);
-CREATE TABLE IF NOT EXISTS produto (id INTEGER PRIMARY KEY, nome TEXT NOT NULL, categoria TEXT NOT NULL,
-  obs TEXT NOT NULL DEFAULT '', criado_em TEXT NOT NULL, UNIQUE (categoria, nome));
-CREATE TABLE IF NOT EXISTS oferta (id INTEGER PRIMARY KEY, produto_id INTEGER NOT NULL REFERENCES produto ON DELETE CASCADE,
-  loja_id INTEGER NOT NULL REFERENCES loja, url TEXT NOT NULL DEFAULT '', UNIQUE (produto_id, loja_id, url));
-CREATE TABLE IF NOT EXISTS preco (id INTEGER PRIMARY KEY, oferta_id INTEGER NOT NULL REFERENCES oferta ON DELETE CASCADE,
-  valor REAL NOT NULL CHECK (valor > 0), data TEXT NOT NULL, autor TEXT NOT NULL CHECK (autor IN ('ia','pessoa')),
-  criado_em TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS item (id INTEGER PRIMARY KEY, versao TEXT NOT NULL, categoria TEXT NOT NULL,
-  grupo TEXT NOT NULL DEFAULT '', nome TEXT NOT NULL, quantidade REAL NOT NULL DEFAULT 1 CHECK (quantidade > 0),
-  unidade TEXT NOT NULL DEFAULT 'un', origem TEXT NOT NULL DEFAULT '', busca TEXT NOT NULL DEFAULT '',
-  confirmar TEXT NOT NULL DEFAULT '', obs TEXT NOT NULL DEFAULT '', manual INTEGER NOT NULL DEFAULT 0,
-  quantidade_editada INTEGER NOT NULL DEFAULT 0, fora_da_planta INTEGER NOT NULL DEFAULT 0,
-  removido INTEGER NOT NULL DEFAULT 0, estimativa_min REAL, estimativa_max REAL,
-  estimativa_fonte TEXT NOT NULL DEFAULT '', UNIQUE (versao, categoria, nome));
-CREATE TABLE IF NOT EXISTS item_produto (item_id INTEGER NOT NULL REFERENCES item ON DELETE CASCADE,
-  produto_id INTEGER NOT NULL REFERENCES produto ON DELETE CASCADE, escolhido INTEGER NOT NULL DEFAULT 0,
-  PRIMARY KEY (item_id, produto_id));
-CREATE UNIQUE INDEX IF NOT EXISTS um_escolhido ON item_produto (item_id) WHERE escolhido = 1;
-CREATE TABLE IF NOT EXISTS pergunta (id INTEGER PRIMARY KEY, chave TEXT NOT NULL UNIQUE, secao TEXT NOT NULL,
-  texto TEXT NOT NULL, ajuda TEXT NOT NULL DEFAULT '', tipo TEXT NOT NULL CHECK (tipo IN ('uma','varias','texto')),
-  opcoes TEXT NOT NULL DEFAULT '[]', ordem INTEGER NOT NULL DEFAULT 0, propria INTEGER NOT NULL DEFAULT 0,
-  ativa INTEGER NOT NULL DEFAULT 1);
-CREATE TABLE IF NOT EXISTS resposta (id INTEGER PRIMARY KEY, pergunta_id INTEGER NOT NULL REFERENCES pergunta,  -- histórico
-  valor TEXT NOT NULL, autor TEXT NOT NULL CHECK (autor IN ('ia','pessoa')), criado_em TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS servico_grupo (id INTEGER PRIMARY KEY, versao TEXT NOT NULL, categoria TEXT NOT NULL,
-  titulo TEXT NOT NULL, planejado REAL, obs TEXT NOT NULL DEFAULT '', UNIQUE (versao, categoria, titulo));
-CREATE TABLE IF NOT EXISTS cotacao_servico (id INTEGER PRIMARY KEY,                       -- prestador e contato: nunca vão a público
-  grupo_id INTEGER NOT NULL REFERENCES servico_grupo ON DELETE CASCADE, prestador TEXT NOT NULL,
-  contato TEXT NOT NULL DEFAULT '', valor REAL NOT NULL CHECK (valor > 0), data TEXT NOT NULL,
-  obs TEXT NOT NULL DEFAULT '', aceita INTEGER NOT NULL DEFAULT 0);
-CREATE UNIQUE INDEX IF NOT EXISTS uma_aceita ON cotacao_servico (grupo_id) WHERE aceita = 1;
-CREATE TABLE IF NOT EXISTS projeto (chave TEXT PRIMARY KEY, valor TEXT NOT NULL);        -- nome do projeto, importações
-"""
+MIGRACOES = migracao.PROJETO
 
 
 def localizar(caminho):
@@ -87,30 +48,20 @@ def localizar(caminho):
 @contextmanager
 def abrir(projeto):
     """conexão com transação: grava ao sair sem erro, desfaz se algo falhar"""
+    atualizar(projeto)
     con = sqlite3.connect(Path(projeto) / NOME, timeout=20)
     con.row_factory = sqlite3.Row
     try:
         con.execute("PRAGMA foreign_keys = ON")
-        con.executescript(ESQUEMA)
         with con:
-            atualizar_esquema(con)
             yield con
     finally:
         con.close()
 
 
-def atualizar_esquema(con):
-    """leva bancos de versões anteriores ao formato atual e garante as categorias básicas"""
-    if "tipo" not in {r["name"] for r in con.execute("PRAGMA table_info(produto)")}:
-        con.execute("ALTER TABLE produto ADD COLUMN tipo TEXT NOT NULL DEFAULT ''")   # ex.: Cadeira
-    if "tipo" not in {r["name"] for r in con.execute("PRAGMA table_info(categoria)")}:
-        con.execute("ALTER TABLE categoria ADD COLUMN tipo TEXT NOT NULL DEFAULT 'produto'")
-        con.execute("UPDATE categoria SET tipo = 'servico' WHERE chave = 'servicos'")
-    if "servico_grupo_id" not in {r["name"] for r in con.execute("PRAGMA table_info(item)")}:
-        con.execute("ALTER TABLE item ADD COLUMN servico_grupo_id INTEGER REFERENCES servico_grupo ON DELETE SET NULL")
-    if not con.execute("SELECT 1 FROM categoria").fetchone():
-        con.executemany("INSERT INTO categoria (chave, nome, ordem, tipo) VALUES (?,?,?,?)",
-                        [(c, n, i, "servico" if c == "servicos" else "produto") for i, (c, n) in enumerate(CATEGORIAS)])
+def atualizar(projeto):
+    """leva o banco do projeto ao esquema atual; devolve as migrations aplicadas"""
+    return migracao.aplicar(Path(projeto) / NOME, MIGRACOES)
 
 
 def agora():
@@ -350,6 +301,8 @@ def grupos(con, versao):
             g["min"], g["max"], g["base"] = min(valores), max(valores), "cotação aceita" if aceitas else "cotações"
         elif g["planejado"] is not None:
             g["min"], g["max"], g["base"] = g["planejado"], g["planejado"], "planejado"
+        elif g["referencia_min"] is not None:
+            g["min"], g["max"], g["base"] = g["referencia_min"], g["referencia_max"], "modelo importado"
         elif com:
             g["min"], g["max"], g["base"] = g["previsto_min"], g["previsto_max"], "estimativa"
         else:
@@ -456,8 +409,9 @@ def copiar_versao(con, de, para):
     """itens, opções e grupos passam para a nova versão; produtos e histórico de preços são compartilhados"""
     novos = {}
     for g in con.execute("SELECT * FROM servico_grupo WHERE versao = ?", (de,)).fetchall():
-        novos[g["id"]] = con.execute("INSERT INTO servico_grupo (versao, categoria, titulo, planejado, obs) VALUES (?,?,?,?,?)",
-                                     (para, g["categoria"], g["titulo"], g["planejado"], g["obs"])).lastrowid
+        novos[g["id"]] = con.execute("INSERT INTO servico_grupo (versao, categoria, titulo, planejado, obs, referencia_min, referencia_max) "
+                                     "VALUES (?,?,?,?,?,?,?)", (para, g["categoria"], g["titulo"], g["planejado"], g["obs"],
+                                                                g["referencia_min"], g["referencia_max"])).lastrowid
         con.execute("INSERT INTO cotacao_servico (grupo_id, prestador, contato, valor, data, obs, aceita) "
                     "SELECT ?, prestador, contato, valor, data, obs, aceita FROM cotacao_servico WHERE grupo_id = ?",
                     (novos[g["id"]], g["id"]))

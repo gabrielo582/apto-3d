@@ -7,6 +7,8 @@ import base64, html, json, os, re, shutil, subprocess, sys, tempfile, zipfile
 from pathlib import Path
 
 import banco
+import modelo
+import seguranca
 import orcamento
 
 PAGINA = Path(__file__).resolve().parent.parent / "assets" / "galeria" / "pagina.html"
@@ -123,7 +125,7 @@ def ler_orcamento(arq):
     return lista, orcamento.montar(lista)
 
 
-def main(saida, descricao=None, arq_orcamento=None, com_orcamento=True, destino=None, vazia=False):
+def main(saida, descricao=None, arq_orcamento=None, com_orcamento=True, destino=None, vazia=False, com_preferencias=True):
     saida = Path(saida).resolve()
     pub = Path(destino) if destino else saida / "publicar"
     pub.mkdir(parents=True, exist_ok=True)
@@ -154,14 +156,18 @@ def main(saida, descricao=None, arq_orcamento=None, com_orcamento=True, destino=
         dxfs = [p.with_suffix(".dxf") for p in plantas if p.with_suffix(".dxf").is_file()]
 
         # o zip leva só o que o fluxo gerou (e a descrição), nunca a pasta inteira de quem pediu
+        exportado = modelo.exportar(saida, nome, lista, linhas, com_preferencias)
         itens = plantas + dxfs + fotos + planilhas
         itens += [saida / f for f in ("projeto.json", "projeto.sc", "maquete.sc")]
-        if descricao:
-            itens.append(Path(descricao).resolve())
+
         with zipfile.ZipFile(pub / "projeto.zip", "w", zipfile.ZIP_DEFLATED) as z:
             for f in itens:
                 if f.is_file():
-                    z.write(f, f"{nome}/{f.name}")
+                    z.write(f, f"{nome}/fotos/{f.name}" if f in fotos else f"{nome}/{f.name}")
+            if descricao and Path(descricao).is_file():         # sem os comentários, que podem ser anotação pessoal
+                z.writestr(f"{nome}/apartamento.py",
+                           seguranca.sem_comentarios(Path(descricao).read_text(encoding="utf-8-sig")))
+            z.writestr(f"{nome}/modelo.json", json.dumps(exportado, ensure_ascii=False, indent=1))
         mb = tamanho((pub / "projeto.zip").stat().st_size)
 
         corpo = [] if plantas or fotos else ['<!--vazia--><p class="nota">Ainda não há plantas nem fotos. Comece pela '
@@ -183,6 +189,16 @@ def main(saida, descricao=None, arq_orcamento=None, com_orcamento=True, destino=
 
         anexos = ['<h2>Projeto completo</h2><ul class="anexos">',
                   anexo("Baixar tudo (.zip)", 'href="projeto.zip" download', mb), "</ul>"]
+        if plantas or fotos:
+            leva = [x for x, tem in (("plantas", plantas), ("fotos", fotos), ("3D", (saida / "projeto.sc").is_file()),
+                                     ("preferências", exportado.get("preferencias")), ("orçamento", exportado.get("orcamento"))) if tem]
+            anexos.append('<h2>Usar este modelo no seu computador</h2>'
+                          f'<p class="nota">O arquivo .zip acima é o modelo: {e(", ".join(leva))}. Baixe, guarde numa pasta '
+                          'e envie este pedido à sua IA, trocando o caminho.</p>'
+                          f'<pre id="pedido-ia">{e(modelo.PEDIDO)}</pre>'
+                          '<button type="button" class="botao" onclick="navigator.clipboard.writeText('
+                          "document.getElementById('pedido-ia').textContent).then(()=>this.textContent='Copiado')\">"
+                          'Copiar o pedido</button>')
         if plantas:
             anexos.append('<h2>Plantas</h2><ul class="anexos">')
             for p in plantas:

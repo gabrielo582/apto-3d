@@ -6,6 +6,9 @@ import json, os, platform, shutil, sqlite3, subprocess, sys
 from contextlib import contextmanager
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import migracao
+
 CONFIG = Path.home() / ".planta-apartamento" / "config.db"
 SISTEMA = "windows" if os.name == "nt" else "macos" if sys.platform == "darwin" else "linux"
 ARQ = "arm64" if platform.machine().lower() in ("arm64", "aarch64") else "x64"
@@ -28,19 +31,14 @@ FLATPAK = {"cadcraft": ("ai.storyteller.cadcraft",),
 SKILL = Path(__file__).resolve().parents[1]
 
 
-ESQUEMA = """
-CREATE TABLE IF NOT EXISTS opcao (chave TEXT PRIMARY KEY, valor TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS programa (nome TEXT PRIMARY KEY, dados TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS outro (nome TEXT PRIMARY KEY, dados TEXT NOT NULL);
-"""
 
 
 @contextmanager
 def banco_config():
     CONFIG.parent.mkdir(parents=True, exist_ok=True)
+    migracao.aplicar(CONFIG, migracao.CONFIG)
     con = sqlite3.connect(CONFIG, timeout=20)
     try:
-        con.executescript(ESQUEMA)
         with con:
             yield con
     finally:

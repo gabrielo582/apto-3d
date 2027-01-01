@@ -2,7 +2,7 @@
 Uso: python quiz.py <projeto>                          mostra as perguntas ainda sem resposta
      python quiz.py <projeto> --respostas              o que a pessoa já respondeu (leia antes de perguntar)
      python quiz.py <projeto> --responder <arq.json|->   {"chave": "valor" ou ["valor", ...]}
-     python quiz.py <projeto> --nova "pergunta" ["resposta"]
+     python quiz.py <projeto> --nova "pergunta" ["resposta"] [--titulo T] [--opcoes "a|b|c"] [--varias]
      python quiz.py <projeto> --historico <chave>
 As perguntas da skill estão em assets/onboarding/perguntas.json; as da pessoa ficam só no banco dela."""
 import json, sys
@@ -18,11 +18,13 @@ def sincronizar(con):
     """traz as perguntas da skill para o banco, sem tocar nas respostas nem nas perguntas da pessoa"""
     padrao = json.loads(PADRAO.read_text(encoding="utf-8"))
     for n, p in enumerate(padrao):
-        con.execute("INSERT INTO pergunta (chave, secao, texto, ajuda, tipo, opcoes, ordem) VALUES (?,?,?,?,?,?,?) "
+        # titulo vem da skill; exportar só vale na criação, para não desfazer a escolha da pessoa
+        con.execute("INSERT INTO pergunta (chave, secao, texto, ajuda, tipo, opcoes, ordem, titulo, exportar) VALUES (?,?,?,?,?,?,?,?,?) "
                     "ON CONFLICT (chave) DO UPDATE SET secao = excluded.secao, texto = excluded.texto, ajuda = excluded.ajuda,"
-                    " tipo = excluded.tipo, opcoes = excluded.opcoes, ordem = excluded.ordem, ativa = 1 WHERE propria = 0",
+                    " tipo = excluded.tipo, opcoes = excluded.opcoes, ordem = excluded.ordem, titulo = excluded.titulo, ativa = 1 WHERE propria = 0",
                     (p["chave"], p["secao"], p["texto"], p.get("ajuda", ""), p["tipo"],
-                     json.dumps(p.get("opcoes", []), ensure_ascii=False), n))
+                     json.dumps(p.get("opcoes", []), ensure_ascii=False), n,
+                     p.get("titulo", ""), int(p.get("exportar", True))))
     chaves = [p["chave"] for p in padrao]
     con.execute(f"UPDATE pergunta SET ativa = 0 WHERE propria = 0 AND chave NOT IN ({','.join('?' * len(chaves))})", chaves)
 
@@ -81,16 +83,45 @@ def restaurar(con, resposta):
     responder(con, r["chave"], json.loads(r["valor"]), "pessoa")
 
 
-def nova(con, texto, resposta="", autor="ia"):
+def definir(con, texto, titulo="", tipo="texto", opcoes=(), exportar=True, chave=None):
+    """cria, ou altera quando vem a chave, uma pergunta da própria pessoa"""
     texto = banco.texto(texto, "pergunta", limite=300)
-    if con.execute("SELECT 1 FROM pergunta WHERE texto = ? COLLATE NOCASE AND ativa = 1", (texto,)).fetchone():
+    titulo = banco.texto(titulo, "título", False, 80)
+    if tipo not in ("uma", "varias", "texto"):
+        raise ValueError("o tipo é uma, varias ou texto")
+    if not isinstance(opcoes, (list, tuple)) or len(opcoes) > 40:
+        raise ValueError("as opções são uma lista de até 40")
+    opcoes = [] if tipo == "texto" else list(dict.fromkeys(o for o in (banco.texto(x, "opção", False, 120) for x in opcoes) if o))
+    if tipo != "texto" and not opcoes:
+        raise ValueError("escreva as opções (uma por linha)")
+    if con.execute("SELECT 1 FROM pergunta WHERE texto = ? COLLATE NOCASE AND ativa = 1 AND chave IS NOT ?", (texto, chave)).fetchone():
         raise ValueError("essa pergunta já existe")
+    campos = (titulo, texto, tipo, json.dumps(opcoes, ensure_ascii=False), int(bool(exportar)))
+    if chave:
+        if not con.execute("UPDATE pergunta SET titulo = ?, texto = ?, tipo = ?, opcoes = ?, exportar = ? "
+                           "WHERE chave = ? AND propria = 1", (*campos, chave)).rowcount:
+            raise ValueError("só dá para editar perguntas criadas por você")
+        return chave
     n = con.execute("SELECT COALESCE(MAX(id), 0) + 1 FROM pergunta").fetchone()[0]
     chave = f"propria_{n}"
-    con.execute("INSERT INTO pergunta (chave, secao, texto, tipo, ordem, propria) VALUES (?, 'Suas perguntas', ?, 'texto', ?, 1)",
-                (chave, texto, n))
-    responder(con, chave, resposta or "", autor)
+    con.execute("INSERT INTO pergunta (titulo, texto, tipo, opcoes, exportar, chave, secao, ordem, propria) "
+                "VALUES (?,?,?,?,?,?, 'Suas perguntas', ?, 1)", (*campos, chave, n))
     return chave
+
+
+def nova(con, texto, resposta="", autor="ia", **pergunta):
+    chave = definir(con, texto, **pergunta)
+    if resposta:
+        varias = pergunta.get("tipo") == "varias"
+        if varias and isinstance(resposta, str):
+            resposta = [x.strip() for x in resposta.split(",")]
+        responder(con, chave, resposta, autor)
+    return chave
+
+
+def marcar_exportar(con, chave, sim):
+    if not con.execute("UPDATE pergunta SET exportar = ? WHERE chave = ? AND ativa = 1", (int(bool(sim)), chave)).rowcount:
+        raise ValueError("não há essa pergunta")
 
 
 def remover(con, chave):
@@ -138,8 +169,16 @@ def main(args):
                 for chave, valor in dados.items():
                     responder(con, chave, valor)
                 print(f"{len(dados)} resposta(s) gravada(s)")
-            elif resto[0] == "--nova" and len(resto) in (2, 3):
-                print("criada:", nova(con, *resto[1:]))
+            elif resto[0] == "--nova" and len(resto) >= 2:
+                extra, varias = {}, "--varias" in resto
+                resto = [a for a in resto if a != "--varias"]
+                for flag in ("--titulo", "--opcoes"):
+                    if flag in resto:
+                        i = resto.index(flag)
+                        extra[flag[2:]], resto = resto[i + 1], resto[:i] + resto[i + 2:]
+                if "opcoes" in extra:
+                    extra["opcoes"], extra["tipo"] = extra["opcoes"].split("|"), "varias" if varias else "uma"
+                print("criada:", nova(con, *resto[1:3], **extra))
             elif resto[0] == "--historico" and len(resto) == 2:
                 for p in perguntas(con):
                     if p["chave"] == resto[1]:

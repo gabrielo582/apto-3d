@@ -276,11 +276,15 @@
       el('div', { class: 'my-3 flex flex-wrap gap-2' },
         botao('Adicionar cotação', () => formCotacao(g), 'btn btn-sm btn-primary'),
         botao('Editar grupo', () => formGrupo(g.categoria, g)),
-        botao('Desfazer grupo', () => confirmar('Desfazer grupo', `Desfazer "${g.titulo}"? Os serviços voltam para a lista e as cotações deste grupo são apagadas.`,
-          'Desfazer', { acao: 'excluir_grupo', grupo: g.id }), 'btn btn-sm btn-ghost text-error')),
+        botao('Desagrupar tudo', () => confirmar('Desagrupar tudo', `Desagrupar "${g.titulo}"? Os serviços voltam para a lista e as cotações deste grupo são apagadas.`,
+          'Desagrupar', { acao: 'excluir_grupo', grupo: g.id }), 'btn btn-sm btn-outline btn-error')),
       g.cotacoes.length ? el('ul', { class: 'mb-3 grid gap-2 lg:grid-cols-2' }, g.cotacoes.map(c => cartaoCotacao(g, c))) : null,
       el('p', { class: 'mb-1 text-xs font-semibold uppercase tracking-wide opacity-60' }, 'Serviços deste grupo'),
-      el('div', { class: 'flex flex-col gap-2' }, dados.itens.filter(i => i.servico_grupo_id === g.id).map(subcategoria)));
+      el('div', { class: 'flex flex-col gap-2' }, dados.itens.filter(i => i.servico_grupo_id === g.id).map(i =>
+        el('div', { class: 'flex flex-col items-end gap-1' }, el('div', { class: 'w-full' }, subcategoria(i)),
+          botao('Tirar do grupo', () => confirmar('Tirar do grupo',
+            `Tirar "${i.nome}" de "${g.titulo}"?` + (g.servicos.length <= 1 ? ' É o último: o grupo e as cotações dele são apagados.' : ' O valor e as cotações continuam no grupo.'),
+            'Tirar', { acao: 'tirar_do_grupo', item: i.id }), 'btn btn-xs btn-ghost')))));
   }
 
   const formItem = item => formulario({
@@ -457,14 +461,27 @@
       el('p', { class: 'text-sm opacity-70' }, 'Responda o que quiser, em qualquer ordem. Cada resposta é salva na hora, e a IA lê antes de perguntar de novo.'));
   }
 
-  const formPergunta = () => formulario({
-    titulo: 'Nova pergunta', explicacao: 'Algo que você quer deixar registrado para a IA. Já pode responder.',
-    secoes: [[null, [
-      { nome: 'texto', rotulo: 'Pergunta ou assunto', obrigatorio: true, inteiro: true, ajuda: 'Ex.: Quero um cantinho de café?' },
-      { nome: 'resposta', rotulo: 'Sua resposta', tipo: 'area', inteiro: true },
-    ]]],
-    rotulo: 'Salvar pergunta', sucesso: 'Pergunta salva.', montar: v => ({ acao: 'nova_pergunta', texto: v.texto, resposta: v.resposta }),
-  });
+  function formPergunta(p) {
+    const editar = p && p.chave ? p : null;               // o botão "Nova pergunta" passa o evento do clique
+    formulario({
+      titulo: editar ? 'Editar pergunta' : 'Nova pergunta',
+      explicacao: 'Algo que você quer deixar registrado para a IA. Nas de escolha sempre existe também o campo "Outro".',
+      secoes: [['Pergunta', [
+        { nome: 'titulo', rotulo: 'Título', valor: editar?.titulo || '', ajuda: 'Nome curto. Ex.: Cantinho do café.' },
+        { nome: 'tipo', rotulo: 'Como responder', valor: editar?.tipo || 'texto',
+          opcoes: [['texto', 'Texto livre'], ['uma', 'Escolher uma opção'], ['varias', 'Marcar várias opções']] },
+        { nome: 'texto', rotulo: 'A pergunta', valor: editar?.texto || '', obrigatorio: true, inteiro: true },
+        { nome: 'opcoes', rotulo: 'Opções prontas (uma por linha)', tipo: 'area', valor: (editar?.opcoes || []).join('\n'), inteiro: true,
+          ajuda: 'Só para as de escolha. Ex.: Expresso, Coado, Cápsula.' },
+        { nome: 'exportar', rotulo: 'Vai no modelo que você compartilha?', valor: editar && !editar.exportar ? '' : '1', inteiro: true,
+          opcoes: [['1', 'Sim, quem baixar o modelo recebe'], ['', 'Não, fica só comigo']] },
+        !editar && { nome: 'resposta', rotulo: 'Sua resposta', tipo: 'area', inteiro: true, ajuda: 'Opcional. Em várias opções, separe por vírgula.' },
+      ].filter(Boolean)]],
+      rotulo: 'Salvar pergunta', sucesso: 'Pergunta salva.',
+      montar: v => ({ acao: editar ? 'editar_pergunta' : 'nova_pergunta', chave: editar?.chave, titulo: v.titulo, texto: v.texto, tipo: v.tipo,
+                      opcoes: v.opcoes.split('\n').map(x => x.trim()).filter(Boolean), exportar: v.exportar === '1', resposta: v.resposta }),
+    });
+  }
 
   function historico(chave) {
     const p = dados.perguntas.find(x => x.chave === chave);
@@ -485,6 +502,11 @@
       temResposta(p) ? selo('respondida', 'badge badge-success badge-soft badge-sm') : selo('em aberto', 'badge badge-ghost badge-sm'),
       p.historico.length > 1 && botao(`Histórico (${p.historico.length})`, () => historico(chave), 'btn btn-xs btn-ghost'),
       temResposta(p) && inicial.tipo !== 'texto' && botao('Limpar', async () => { await fazer({ acao: 'responder', chave, valor: inicial.tipo === 'varias' ? [] : '' }, 'Resposta limpa.'); }, 'btn btn-xs btn-ghost'),
+      el('label', { class: 'flex cursor-pointer items-center gap-1 opacity-80' },
+        el('input', { type: 'checkbox', class: 'checkbox checkbox-xs', checked: !!p.exportar, onchange: async ev => {
+          try { dados = await chamar('/api/acao', { acao: 'exportar_pergunta', chave, exportar: ev.target.checked }); }
+          catch (e) { avisar('Não gravou: ' + e.message, true); } } }), 'vai no modelo compartilhado'),
+      p.propria && botao('Editar pergunta', () => formPergunta(dados.perguntas.find(x => x.chave === chave)), 'btn btn-xs btn-ghost'),
       p.propria && botao('Remover pergunta', () => confirmar('Remover pergunta', `Remover "${p.texto}"?`, 'Remover', { acao: 'remover_pergunta', chave }), 'btn btn-xs btn-ghost text-error'),
     ].filter(Boolean));
     // salva sem redesenhar os campos, para não perder o foco nem o que está sendo digitado ao lado
@@ -518,6 +540,7 @@
     pintarRodape(inicial);
     return el('fieldset', { class: 'rounded-box border border-base-300 bg-base-100 p-3' },
       el('legend', { class: 'sr-only' }, inicial.texto),
+      inicial.titulo && el('p', { class: 'text-xs font-semibold uppercase tracking-wide opacity-60' }, inicial.titulo),
       el('p', { class: 'font-semibold', 'aria-hidden': 'true' }, inicial.texto),
       inicial.ajuda && el('p', { class: 'text-xs opacity-60' }, inicial.ajuda),
       el('div', { class: 'mt-2' }, campos), rodape);

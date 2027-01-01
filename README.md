@@ -105,8 +105,28 @@ preços, pode ser vinculado a várias subcategorias, e você marca o escolhido. 
 cotações recebidas, com o contato de cada prestador. O grupo vale pela cotação aceita; sem ela, pelas cotações, pelo
 planejado ou pela estimativa.
 
-**O que vai a público:** só categoria, item ou título do grupo (com os serviços e m²) e o valor atual. Lojas, links,
-histórico de preços, observações, prestadores, contatos e o quiz ficam no seu computador.
+**O que vai a público:** categoria, item ou título do grupo (com os serviços e m²), o valor atual e as preferências que
+você deixar marcadas. Lojas, links, histórico de preços, observações, prestadores e contatos ficam no seu computador.
+
+## Compartilhar e importar um modelo
+
+O `projeto.zip` (aba Anexos, ou no site gerado) leva plantas, fotos, 3D, preferências e orçamento. Quem recebe envia à
+IA o pedido que aparece na aba Anexos, ou roda:
+
+```
+python ~/.claude/skills/planta-apartamento/scripts/modelo.py importar caminho/do/projeto.zip meu-apto
+```
+
+O `apartamento.py` vai junto (sem os comentários), então quem importa não precisa refazer a descrição. Como é um
+programa feito por outra pessoa, a importação confere se ele só usa as peças da skill; se usar algo além, fica como
+`apartamento.recebido.py` e não é executado. Importe só de quem você confia. Cada importação grava um log em
+`apto-3d-projetos/`, útil para relatar erros.
+
+## Atualizações e banco de dados
+
+Depois de um `git pull`, o banco é atualizado sozinho por migrations ([Caribou](https://github.com/clutchski/caribou),
+domínio público, já incluída). Uma cópia do banco é guardada antes. Para rodar à mão:
+`python ~/.claude/skills/planta-apartamento/scripts/migrar.py caminho/dos/projetos`.
 
 ```mermaid
 erDiagram
@@ -141,8 +161,8 @@ python ~/.claude/skills/planta-apartamento/scripts/build.py apto-3d-projetos/meu
 ```
 
 A pasta `v1/build/` tem a página, o zip e a visita 3D. Suba o conteúdo dela para o GitHub Pages ou o Cloudflare
-Pages (cada arquivo precisa ter menos de 25 MB no Cloudflare). O orçamento fica de fora; use `--com-orcamento`
-para incluir. **Quem tiver o endereço vê tudo o que está na pasta.** A skill não envia nada por você.
+Pages (cada arquivo precisa ter menos de 25 MB no Cloudflare). O orçamento e as preferências marcadas vão junto; use `--sem-orcamento`
+ou `--sem-preferencias` para deixar de fora. **Quem tiver o endereço vê tudo o que está na pasta.** A skill não envia nada por você.
 
 ## Instalar
 

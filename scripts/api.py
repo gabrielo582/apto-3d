@@ -64,7 +64,13 @@ def agir(d):
         elif acao == "restaurar_resposta":
             quiz.restaurar(con, int(d["resposta"]))
         elif acao == "nova_pergunta":
-            quiz.nova(con, d["texto"], d.get("resposta"), "pessoa")
+            quiz.nova(con, d["texto"], d.get("resposta"), "pessoa", titulo=d.get("titulo", ""), tipo=d.get("tipo") or "texto",
+                      opcoes=d.get("opcoes") or [], exportar=d.get("exportar", True))
+        elif acao == "editar_pergunta":
+            quiz.definir(con, d["texto"], d.get("titulo", ""), d.get("tipo") or "texto", d.get("opcoes") or [],
+                         d.get("exportar", True), d["chave"])
+        elif acao == "exportar_pergunta":
+            quiz.marcar_exportar(con, d["chave"], d["exportar"])
         elif acao == "remover_pergunta":
             quiz.remover(con, d["chave"])
         elif acao == "nova_categoria":
@@ -92,6 +98,14 @@ def agir(d):
         elif acao == "excluir_grupo":
             banco.achar_grupo(con, int(d["grupo"]), versao)
             con.execute("DELETE FROM servico_grupo WHERE id = ?", (int(d["grupo"]),))
+        elif acao == "tirar_do_grupo":
+            item = item_da_versao(con, d, versao)
+            grupo = banco.achar_item(con, item)["servico_grupo_id"]
+            if grupo is None:
+                raise ValueError("esse serviço não está em um grupo")
+            con.execute("UPDATE item SET servico_grupo_id = NULL WHERE id = ?", (item,))
+            if not con.execute("SELECT 1 FROM item WHERE servico_grupo_id = ?", (grupo,)).fetchone():
+                con.execute("DELETE FROM servico_grupo WHERE id = ?", (grupo,))        # grupo vazio não fica
         elif acao == "salvar_cotacao":
             banco.salvar_cotacao(con, versao, int(d["grupo"]), d["prestador"], d["valor"], d.get("contato"), d.get("data"),
                                  d.get("obs"), d.get("aceita"), None if d.get("cotacao") is None else int(d["cotacao"]))

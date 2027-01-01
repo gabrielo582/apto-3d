@@ -1,23 +1,26 @@
 """Leva para o banco (dados.db) os projetos feitos com versões anteriores da skill.
 Uso: python migrar.py <pasta> [--simular]
 Procura em <pasta> e nas subpastas os orcamento.json e ficha.json desta skill e importa cada um no projeto a que
-pertence; também converte o config.json da pessoa. Os arquivos originais não são alterados nem apagados, e o que já
+pertence; também converte o config.json da pessoa. Depois atualiza o esquema de todo dados.db encontrado e das configurações
+(migrations), guardando antes uma cópia .antes-de-migrar-*.db. Os arquivos .json originais não são alterados nem apagados, e o que já
 está no banco não é sobrescrito. --simular só mostra o que faria. Pode rodar quantas vezes quiser."""
-import json, os, sys
+import json, os, sqlite3, sys
+from contextlib import closing
 from pathlib import Path
 
 import banco
 import ferramentas
+import migracao
 from onboarding import FICHA
 
 PULAR = {".git", "node_modules", "build", "publicar", "__pycache__"}
 NOMES = ("orcamento.json", "ficha.json")
 
 
-def achar(raiz):
+def achar(raiz, nomes=NOMES):
     for pasta, subpastas, arquivos in os.walk(raiz):
         subpastas[:] = [d for d in subpastas if d not in PULAR and len(Path(pasta, d).relative_to(raiz).parts) <= 5]
-        yield from (Path(pasta, a) for a in arquivos if a in NOMES)
+        yield from (Path(pasta, a) for a in arquivos if a in nomes)
 
 
 def ler(arq):
@@ -33,16 +36,41 @@ def prioridade(arq):
     return 0 if banco.VERSAO.fullmatch(pai) else 1 if pai in ("orcamento", "entrada") else 2 if pai != "saida" else 3
 
 
+def tem_dados(arq, versao):
+    """só leitura, para o --simular não atualizar o banco"""
+    with closing(sqlite3.connect(f"{arq.as_uri()}?mode=ro", uri=True)) as con:
+        try:
+            if versao:
+                return bool(con.execute("SELECT 1 FROM item WHERE versao = ?", (versao,)).fetchone())
+            return bool(con.execute("SELECT 1 FROM comodo UNION SELECT 1 FROM ficha_lista").fetchone())
+        except sqlite3.OperationalError:                    # banco sem essas tabelas ainda
+            return False
+
+
+def esquemas(raiz, simular):
+    """aplica as migrations nos bancos achados; devolve quantas falharam"""
+    alvos = [(a, migracao.PROJETO) for a in sorted(achar(raiz, ("dados.db",)))]
+    if ferramentas.CONFIG.is_file():
+        alvos.append((ferramentas.CONFIG, migracao.CONFIG))
+    falhas = 0
+    for arq, pasta in alvos:
+        try:
+            feitas = (migracao.pendentes if simular else migracao.aplicar)(arq, pasta)
+            estado = ("FARIA   " if simular else "OK      ") if feitas else "EM DIA  "
+            print(f"{estado} esquema de {arq}" + (f": {', '.join(feitas)}" if feitas else ""))
+        except (OSError, RuntimeError, sqlite3.Error) as e:
+            falhas += 1
+            print(f"ERRO     {arq}: {e}")
+    return falhas
+
+
 def migrar(arq, dados, projeto, versao, simular):
     orcamento = arq.name == "orcamento.json"
     destino = f"{projeto / banco.NOME}" + (f" (versão {versao})" if orcamento else " (ficha)")
     if (projeto / banco.NOME).is_file():
-        with banco.abrir(projeto) as con:
-            tem = con.execute("SELECT 1 FROM item WHERE versao = ?", (versao,)) if orcamento else \
-                con.execute("SELECT 1 FROM comodo UNION SELECT 1 FROM ficha_lista")
-            if tem.fetchone():
-                print(f"MANTIDO  {arq}: o banco já tem dados em {destino}")
-                return
+        if tem_dados(projeto / banco.NOME, versao if orcamento else None):
+            print(f"MANTIDO  {arq}: o banco já tem dados em {destino}")
+            return
     if simular:
         print(f"FARIA    {arq} -> {destino}")
         return
@@ -86,6 +114,7 @@ def main(args):
             print(f"ERRO     {arq}: {e}")
     if not achados:
         print("Nenhum orcamento.json ou ficha.json desta skill em", raiz)
+    falhas += esquemas(raiz, simular)
     return 1 if falhas else 0
 
 
