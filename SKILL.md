@@ -30,6 +30,12 @@ Aprovar cada etapa antes da seguinte é o que evita refazer render (lento) por c
 Se a pessoa pedir só o orçamento, faça a descrição e a etapa 1 (a lista precisa do `projeto.json`), pule o 3D e
 vá para a etapa 4.
 
+**Não edite os arquivos da skill** (`scripts/`, `assets/`, `references/`, `SKILL.md` e o resto desta pasta) para
+atender um pedido sobre um imóvel: eles servem a todos os projetos, e uma mudança local trava o `git pull` das
+próximas versões. O que muda de um imóvel para outro vai no `apartamento.py` e nos dados do projeto. Se faltar um
+recurso ou houver um defeito na skill, explique à pessoa e só altere se ela pedir isso com clareza, avisando que a
+cópia dela passa a ser diferente da publicada.
+
 Responda no idioma da pessoa. Os caminhos abaixo são relativos à pasta desta skill; chame os scripts pelo
 caminho completo e grave tudo numa pasta do projeto da pessoa, nunca dentro da skill.
 
