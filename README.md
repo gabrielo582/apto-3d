@@ -1,6 +1,6 @@
 # Apto 3D
 
-Plugin e skill para Claude Code que, a partir da planta e dos detalhes de um apartamento ou casa, gera:
+Skill para Claude Code (e outros agentes que leem `SKILL.md`) que, a partir da planta e dos detalhes de um apartamento ou casa, gera:
 
 1. **planta baixa mobiliada** (DXF e imagem);
 2. **planta com as metragens** das paredes e dos móveis;
@@ -15,6 +15,17 @@ o que já existe) é preenchida com a pessoa, e só então o desenho começa.
 
 *Imagem de um apartamento de exemplo, não de um projeto real.*
 
+## Instalar
+
+Clone direto na pasta de skills do seu agente: o repositório já é a skill.
+
+```
+git clone https://github.com/gabrielo582/apto-3d.git ~/.claude/skills/planta-apartamento
+```
+
+Para outro agente, troque o destino pela pasta de skills dele (por exemplo, `~/.agent/skills/planta-apartamento`).
+Para atualizar, rode `git pull` dentro dessa pasta.
+
 ## O que precisa estar instalado
 
 - **Python 3.10 ou mais novo** (3.12 recomendado). Não há pacotes extras de Python.
@@ -22,16 +33,16 @@ o que já existe) é preenchida com a pessoa, e só então o desenho começa.
 - **cloudflared**, só se quiser um link público temporário para ver o projeto de fora de casa.
 - **Placa de vídeo**, para as fotos realistas. Sem ela, use o modo rápido.
 
-Confira com:
+Confira com (dentro da pasta da skill):
 
 ```
-python planta-apartamento/skills/planta-apartamento/scripts/instalar.py
+python scripts/instalar.py
 ```
 
 Ele mostra o que já está instalado e o que falta. Com `--simular`, mostra o que baixaria, sem baixar nada.
 Com `--baixar`, instala o que falta em `~/ArtCraft`, sem administrador. Os downloads são dos releases oficiais;
 CADCraft e SolidCraft conferem o SHA-256 publicado. O guia completo, por sistema, está em
-`planta-apartamento/skills/planta-apartamento/references/instalacao.md`.
+[references/instalacao.md](references/instalacao.md).
 
 ## Testado em
 
@@ -41,17 +52,6 @@ CADCraft e SolidCraft conferem o SHA-256 publicado. O guia completo, por sistema
 | Linux (Ubuntu no WSL, x86_64) | verificação e downloads; render com placa de vídeo recusado no WSL |
 | macOS | não testado: os nomes de arquivo batem com os releases, mas o código não foi executado |
 
-## Instalar como plugin do Claude Code
-
-Com o repositório no GitHub (troque pelo endereço real):
-
-```
-/plugin marketplace add gabrielo582/apto-3d
-/plugin install apto-3d@apto-3d
-```
-
-Ou copie a pasta `planta-apartamento/skills/planta-apartamento` para `~/.claude/skills/`.
-
 ## Como usar
 
 Peça à IA algo como "quero planejar o meu apartamento" ou "faça o orçamento da reforma". Ela segue a skill:
@@ -60,7 +60,7 @@ onboarding, desenho, visita 3D e orçamento, cada etapa esperando a sua aprovaç
 Para ver o projeto no navegador:
 
 ```
-python planta-apartamento/skills/planta-apartamento/iniciar.py <projeto>/saida
+python ~/.claude/skills/planta-apartamento/iniciar.py <projeto>/saida
 ```
 
 A página tem as abas **Fotos**, **3D**, **Orçamento** e **Anexos**.
