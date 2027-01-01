@@ -25,7 +25,7 @@ flowchart TD
     B --> C{"Você: ficha está certa?"}
     C -- ajustar --> B
     C -- sim --> D["IA: confere os programas<br/>instalar.py (baixa só com o seu sim)"]
-    D --> E["IA: escreve entrada/apartamento.py"]
+    D --> E["IA: escreve v1/apartamento.py"]
     E --> F["montar.py 1 e 2<br/>planta mobiliada e metragens"]
     F --> G{"Você: layout e medidas conferem?"}
     G -- ajustar --> E
@@ -70,10 +70,21 @@ cama(4.05, .80, frente="O", larg=1.40, prof=1.90)
   linhas necessárias e gera de novo.
 - **Quem desenha:** os scripts desta skill (`scripts/maquete.py` e os demais), que já vêm no repositório e são
   os mesmos para qualquer imóvel.
-- **Onde fica:** na pasta do seu projeto, em `entrada/`. Ele não vai para este repositório. O que vem aqui é um
+- **Onde fica:** na pasta do seu projeto, em `apto-3d-projetos/<nome>/v1/`. Ele não vai para este repositório. O que vem aqui é um
   exemplo fictício, em [assets/exemplo/apartamento.py](assets/exemplo/apartamento.py).
 
-Cada imóvel tem uma pasta só, com `entrada/`, `saida/` e `orcamento/`.
+### Onde fica o resultado
+
+Sempre em `apto-3d-projetos/`, na pasta onde você está trabalhando:
+
+```
+apto-3d-projetos/
+  .gitignore          criado pela skill: o Git ignora tudo aqui dentro
+  meu-apto/
+    entrada/          ficha e planta recebida
+    v1/               apartamento.py, orcamento.json e saida/ (plantas, 3D, fotos, página)
+    v2/               a próxima versão
+```
 
 ## Instalar
 
@@ -121,7 +132,7 @@ onboarding, desenho, visita 3D e orçamento, cada etapa esperando a sua aprovaç
 Para ver o projeto no navegador:
 
 ```
-python ~/.claude/skills/planta-apartamento/iniciar.py <projeto>/saida
+python ~/.claude/skills/planta-apartamento/iniciar.py apto-3d-projetos/meu-apto
 ```
 
 A página tem as abas **Fotos**, **3D**, **Orçamento** e **Anexos**.

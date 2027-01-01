@@ -5,13 +5,14 @@ Esta é a primeira etapa de qualquer projeto novo. Ela junta a planta e os detal
 
 ## 1. Criar a pasta e a ficha
 
+Rode na pasta de trabalho da pessoa (ou aponte com `--em <pasta>`):
+
 ```
-python scripts/onboarding.py --novo <pasta_do_projeto>
+python <skill>/scripts/onboarding.py --novo <nome_do_imovel>
 ```
 
-Cria `<pasta_do_projeto>/entrada/ficha.json` em branco, com os campos explicados abaixo, e as pastas `saida/` e `orcamento/`. Guarde em `entrada/`
-também a planta recebida e o `apartamento.py`. Não sobrescreve uma ficha
-que já existe.
+Cria `apto-3d-projetos/<nome>/entrada/ficha.json` em branco, com os campos explicados abaixo, e a pasta `v1/`.
+Guarde em `entrada/` a planta recebida; o `apartamento.py` vai em `v1/`. Não sobrescreve uma ficha que já existe.
 
 ## 2. Conversar com a pessoa, nesta ordem
 
@@ -46,7 +47,7 @@ se prefere móveis prontos (modulares) ou planejados, prazo, e se quer o link p�
 ## 3. Conferir a ficha
 
 ```
-python scripts/onboarding.py --checar <pasta_do_projeto>/entrada/ficha.json
+python scripts/onboarding.py --checar apto-3d-projetos/<nome>/entrada/ficha.json
 ```
 
 Mostra o que falta. Pelo menos estes campos são obrigatórios para desenhar: `planta.origem`, `imovel.tipo`,

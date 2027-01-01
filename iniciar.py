@@ -21,11 +21,26 @@ ESTADO = CONFIG.parent / "servidor.json"
 SERVIDOR = AQUI / "scripts" / "servidor.py"
 
 
+def versao_atual(pasta):
+    """da pasta de trabalho, de apto-3d-projetos ou de um imóvel, chega à última versão (vN)"""
+    if (pasta / "apto-3d-projetos").is_dir():
+        pasta = pasta / "apto-3d-projetos"
+    if pasta.name == "apto-3d-projetos":
+        projetos = sorted(p for p in pasta.iterdir() if p.is_dir())
+        if len(projetos) > 1:
+            raise SystemExit("há mais de um imóvel; escolha um:\n" + "\n".join(f"  {p}" for p in projetos))
+        pasta = projetos[0] if projetos else pasta
+    versoes = [p for p in pasta.glob("v*") if p.is_dir() and p.name[1:].isdigit()]
+    return max(versoes, key=lambda p: int(p.name[1:])) if versoes else pasta
+
+
 def achar(alvo):
     """(pasta da galeria ou None, modelo ou None, pasta de saída ou None)"""
     alvo = Path(alvo).expanduser().resolve() if alvo else Path.cwd()
     if not alvo.exists():
         raise SystemExit(f"não encontrei {alvo}")
+    if alvo.is_dir():
+        alvo = versao_atual(alvo)
     if alvo.is_file():
         if alvo.suffix.lower() not in (".sc", ".glb"):
             raise SystemExit(f"{alvo.name} não é um modelo .sc nem .glb")
