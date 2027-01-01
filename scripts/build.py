@@ -40,9 +40,10 @@ def preparar(destino):
 
 def visita(saida, destino):
     """copia o visualizador e grava o modelo em .glb e o que o servidor responderia em visao-3d/inicial"""
+    import banco
     import servidor                              # importar cria um temporário, apagado na saída
     projeto = saida / "projeto.json"
-    nome = json.loads(projeto.read_text(encoding="utf-8"))["nome"]
+    nome = banco.titulo(saida) or json.loads(projeto.read_text(encoding="utf-8"))["nome"]
     comodos = servidor.comodos_de(projeto.read_bytes())
     print("convertendo o modelo 3D...", flush=True)
     try:

@@ -1,6 +1,7 @@
 """Banco do projeto (<projeto>/dados.db, SQLite): ficha do imóvel, orçamento, produtos e histórico de preços.
 Uso: python banco.py listar   <projeto> [--sem-preco]          itens da versão, com ids, produtos e preços
      python banco.py preco    <projeto> <arquivo.json | ->     grava preços: [{"item": 3, "loja": "...",
+       banco.py conferir-links <versao>      (ofertas sem link de produto, não conferidas ou sem estoque)
                                                                "preco": 99.9, "url": "https://...",
                                                                "produto": "...", "data": "AAAA-MM-DD"}]
      python banco.py estimar  <projeto> <item> <min> <max> [fonte]
@@ -12,6 +13,7 @@ import json, re, sqlite3, sys, unicodedata
 from contextlib import contextmanager
 from datetime import date, datetime
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 import migracao
 
@@ -166,7 +168,18 @@ def salvar_produto(con, nome, tipo="", obs="", produto=None):
     return produto
 
 
-def ofertar(con, produto, loja, valor, url="", data=None, autor="ia"):
+def link_de_produto(url):
+    """o link leva à página de um produto? recusa raiz da loja, busca e categoria (não substitui abrir a página)"""
+    u = urlsplit(str(url or "").strip())
+    if u.scheme not in ("http", "https") or not u.netloc or u.netloc.startswith("lista."):
+        return False
+    partes = [p.lower() for p in u.path.split("/") if p]
+    if not partes or partes[0] in ("busca", "search", "s", "pesquisa", "categoria", "categorias", "c", "colecao", "lista"):
+        return False
+    return not {"q", "query", "term", "k", "busca"} & set(parse_qs(u.query))
+
+
+def ofertar(con, produto, loja, valor, url="", data=None, autor="ia", sem_estoque=None, conferido=False):
     """acrescenta um preço ao histórico do produto naquela loja"""
     if not con.execute("SELECT 1 FROM produto WHERE id = ?", (produto,)).fetchone():
         raise ValueError(f"não há produto {produto}")
@@ -183,6 +196,10 @@ def ofertar(con, produto, loja, valor, url="", data=None, autor="ia"):
     con.execute("INSERT OR IGNORE INTO oferta (produto_id, loja_id, url) VALUES (?,?,?)", (produto, loja_id, url))
     oferta = con.execute("SELECT id FROM oferta WHERE produto_id = ? AND loja_id = ? AND url = ?",
                          (produto, loja_id, url)).fetchone()[0]
+    if sem_estoque is not None:
+        con.execute("UPDATE oferta SET sem_estoque = ? WHERE id = ?", (int(bool(sem_estoque)), oferta))
+    if conferido:
+        con.execute("UPDATE oferta SET conferido_em = ? WHERE id = ?", (data, oferta))
     ultimo = con.execute("SELECT valor, data FROM preco WHERE oferta_id = ? ORDER BY data DESC, id DESC LIMIT 1",
                          (oferta,)).fetchone()
     if not ultimo or (ultimo["valor"], ultimo["data"]) != (valor, data):
@@ -190,7 +207,7 @@ def ofertar(con, produto, loja, valor, url="", data=None, autor="ia"):
                     (oferta, valor, data, autor, agora()))
 
 
-def registrar_preco(con, item, loja, valor, url="", produto="", data=None, autor="ia"):
+def registrar_preco(con, item, loja, valor, url="", produto="", data=None, autor="ia", sem_estoque=None, conferido=False):
     """preço de um produto para um item: acha ou cadastra o produto, guarda o preço e liga os dois"""
     it = achar_item(con, item)
     nome = str(produto or "").strip()
@@ -199,7 +216,7 @@ def registrar_preco(con, item, loja, valor, url="", produto="", data=None, autor
                     "ORDER BY categoria = ? DESC, id", (nome or it["nome"], bool(nome), it["categoria"], it["categoria"])).fetchone()
     pid = r[0] if r else con.execute("INSERT INTO produto (nome, categoria, criado_em) VALUES (?,?,?)",
                                      (nome or it["nome"], it["categoria"], agora())).lastrowid
-    ofertar(con, pid, loja, valor, url, data, autor)
+    ofertar(con, pid, loja, valor, url, data, autor, sem_estoque, conferido)
     ligar(con, item, pid)
     return pid
 
@@ -313,12 +330,13 @@ def grupos(con, versao):
 
 def ofertas(con, produto):
     saida = []
-    for o in con.execute("SELECT o.id, o.url, l.nome AS loja FROM oferta o JOIN loja l ON l.id = o.loja_id "
+    for o in con.execute("SELECT o.id, o.url, o.sem_estoque, o.conferido_em, l.nome AS loja FROM oferta o JOIN loja l ON l.id = o.loja_id "
                          "WHERE o.produto_id = ? ORDER BY l.nome", (produto,)):
         historico = [dict(h) for h in con.execute(
             "SELECT valor, data, autor FROM preco WHERE oferta_id = ? ORDER BY data DESC, id DESC", (o["id"],))]
         if historico:
             saida.append({"id": o["id"], "loja": o["loja"], "url": o["url"], "preco": historico[0]["valor"],
+                          "sem_estoque": bool(o["sem_estoque"]), "conferido_em": o["conferido_em"],
                           "data": historico[0]["data"], "historico": historico})
     return saida
 
@@ -343,7 +361,7 @@ def itens(con, versao):
 def lista(con, versao, nome="Projeto"):
     """o orçamento no formato que orcamento.py soma: entram os preços atuais do produto escolhido ou, sem
     escolha, de todas as opções. Itens removidos ou que saíram da planta ficam de fora."""
-    r = con.execute("SELECT valor FROM projeto WHERE chave = 'nome'").fetchone()
+    r = con.execute("SELECT valor FROM projeto WHERE chave IN ('titulo','nome') ORDER BY chave DESC").fetchone()    # titulo: o que a pessoa deu
     saida = []
     for it in itens(con, versao):
         if it["removido"] or it["fora_da_planta"] or it["servico_grupo_id"]:
@@ -356,6 +374,9 @@ def lista(con, versao, nome="Projeto"):
         novo["pecas"] = it["pecas"]
         novo["cotacoes"] = [{"loja": o["loja"], "preco": o["preco"], "url": o["url"], "data": o["data"],
                              "produto": p["nome"]} for p in valem for o in p["ofertas"]]
+        com_estoque = [{"loja": o["loja"], "preco": o["preco"], "url": o["url"], "data": o["data"], "produto": p["nome"]}
+                       for p in valem for o in p["ofertas"] if not o["sem_estoque"]]
+        novo["cotacoes"] = com_estoque or novo["cotacoes"]      # sem nenhuma disponível, vale o último preço
         if it["estimativa_min"] is not None:
             novo["estimativa"] = {"min": it["estimativa_min"], "max": it["estimativa_max"],
                                   "fonte": it["estimativa_fonte"]}
@@ -483,6 +504,16 @@ def orcamento_do_banco(caminho, nome="Projeto"):
     return achada if achada["itens"] else None
 
 
+def titulo(caminho):
+    """o nome que a pessoa deu ao projeto na página, ou None"""
+    projeto, _ = localizar(caminho)
+    if not (projeto / NOME).is_file():
+        return None
+    with abrir(projeto) as con:
+        r = con.execute("SELECT valor FROM projeto WHERE chave = 'titulo'").fetchone()
+    return r[0] if r else None
+
+
 def main(args):
     if len(args) < 2:
         raise SystemExit(__doc__)
@@ -490,6 +521,10 @@ def main(args):
     if not projeto.is_dir():
         raise SystemExit(f"não há projeto em {projeto}")
     importar_antigo(projeto, versao)
+    grava = cmd in ("preco", "estimar", "escolher", "remover", "importar")
+    if grava:
+        import historico
+        historico.tentar(projeto, f"antes: banco.py {cmd}")
     try:
         with abrir(projeto) as con:
             if cmd == "listar":
@@ -510,9 +545,29 @@ def main(args):
                 texto = sys.stdin.read() if resto[0] == "-" else Path(resto[0]).read_text(encoding="utf-8-sig")
                 dados = json.loads(texto)
                 for d in dados:
+                    if not link_de_produto(d.get("url")):
+                        raise ValueError(f"item {d.get('item')}: o link precisa ser a página do produto (references/regras-orcamento.md)")
+                    if d.get("conferido") is not True:
+                        raise ValueError(f"item {d.get('item')}: abra o link, confira preço e estoque e envie \"conferido\": true")
                     registrar_preco(con, d.get("item"), d.get("loja"), d.get("preco"), d.get("url"), d.get("produto"),
-                                    d.get("data"))
+                                    d.get("data"), sem_estoque=bool(d.get("sem_estoque")), conferido=True)
                 print(f"{len(dados)} preço(s) gravado(s)")
+            elif cmd == "conferir-links" and not resto:
+                usados = {}
+                for it in itens(con, versao):
+                    for p in [] if it["removido"] else it["produtos"]:
+                        usados.setdefault(p["id"], (p["nome"], []))[1].append(it["nome"])
+                achados = 0
+                for pid, (nome, onde) in usados.items():
+                    for o in ofertas(con, pid):
+                        motivos = [m for m, sim in (("sem link", not o["url"]),
+                                                    ("link não é de produto", o["url"] and not link_de_produto(o["url"])),
+                                                    ("nunca conferido", not o["conferido_em"]),
+                                                    ("sem estoque", o["sem_estoque"])) if sim]
+                        if motivos:
+                            achados += 1
+                            print(f"{', '.join(motivos)} | {o['loja']} | {nome} | item: {onde[0]} | {o['url']}")
+                print(f"{achados} oferta(s) a revisar")
             elif cmd == "estimar" and len(resto) in (3, 4):
                 estimar(con, int(resto[0]), float(resto[1]), float(resto[2]), *resto[3:])
             elif cmd == "escolher" and len(resto) == 2:
@@ -527,6 +582,8 @@ def main(args):
                 raise SystemExit(__doc__)
     except (ValueError, KeyError, TypeError, OSError) as e:
         raise SystemExit(f"nada foi gravado: {e}")
+    if grava:
+        historico.tentar(projeto, f"banco.py {cmd}")
     return 0
 
 

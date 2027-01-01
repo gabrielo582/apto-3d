@@ -82,7 +82,10 @@ def chips(codigos):
     return "".join(f'<button type="button" class="chip" data-pecas="{e(c)}">{e(c)}</button>' for c in codigos)
 
 
-def aba_orcamento(linhas, categorias=None, codigos=()):
+NO_MAPA = ("moveis", "eletrodomesticos")          # o que aparece junto do mapa
+
+
+def aba_orcamento(linhas, categorias=None, codigos=(), mapa=False):
     if linhas is None:
         return ('<p class="nota">Ainda não há orçamento para este projeto. Peça à IA: "faça o orçamento deste '
                 'imóvel" (etapa 4 da skill).</p>')
@@ -101,11 +104,16 @@ def aba_orcamento(linhas, categorias=None, codigos=()):
         partes.append(f'<div class="cartao"><small>{e(nome)}</small><b>{e(faixa(*soma(ls)))}</b>'
                       f'<small>{len(ls)} itens, {falta} sem preço</small></div>')
     partes.append('</div><p class="nota">Valores estimados. Preços mudam; confira antes de fechar.</p>')
-    for _, nome, ls in grupos:
+    if mapa and any(k in NO_MAPA for k, _, _ in grupos):
+        juntos = [l for k, _, ls in grupos if k in NO_MAPA for l in ls]
+        grupos = [("mapa", "Móveis e eletrodomésticos", juntos)] + [g for g in grupos if g[0] not in NO_MAPA]
+    for chave, nome, ls in grupos:
         total = faixa(*soma(ls))
         falta = sum(l["total_min"] is None for l in ls)
         aviso = f" ({falta} sem preço, fora do total)" if falta else ""
-        partes.append(f'<details><summary>{e(nome)} ({len(ls)})<span>{e(total)}</span></summary><table><thead><tr><th>Item</th><th>Qtd.</th>'
+        no_mapa = chave == "mapa"
+        partes.append(f'<details{" open" if no_mapa else ""}><summary>{e(nome)} ({len(ls)})<span>{e(total)}</span></summary>'
+                      + ('<div class="mapa-lugar"></div>' if no_mapa else "") + '<table><thead><tr><th>Item</th><th>Qtd.</th>'
                       '<th>Valor</th></tr></thead><tbody>')
         for l in ls:
             inclui = "".join(f'<small>{e(s["nome"])}: {s["quantidade"]:g} {e(s["unidade"])}</small>' for s in l["servicos"])
@@ -117,6 +125,44 @@ def aba_orcamento(linhas, categorias=None, codigos=()):
         partes.append(f'</tbody><tfoot><tr><td colspan="2">Total de {e(nome)}{aviso}</td>'
                       f'<td class="n">{e(total)}</td></tr></tfoot></table></details>')
     return "".join(partes)
+
+
+def aba_ambiente(com_ia):
+    """três jeitos de montar o ambiente; a importação por arrastar só aparece no servidor local (edicao.js)"""
+    clone = f"git clone {modelo.REPOSITORIO}.git"
+    docker = (f"{clone}\ncd apto-3d\ndocker build -t apto-3d .\n"
+              "docker run --rm -p 127.0.0.1:8765:8765 -v apto3d-dados:/dados apto-3d")
+    formas = "".join(f'<button type="button" class="botao" data-forma="{c}" aria-pressed="{"true" if c == "ia" else "false"}">{n}</button>'
+                     for c, n in (("ia", "Com IA"), ("manual", "Manual"), ("docker", "Docker")))
+    return (f'<h2>Montar o ambiente</h2><div class="sub" role="group" aria-label="Como montar">{formas}</div>'
+            f'<div data-painel="ia">{com_ia}</div>'
+            '<div data-painel="manual" hidden><ol class="passos">'
+            f'<li>Baixe a skill:<pre class="codigo">{e(clone)}\ncd apto-3d</pre></li>'
+            '<li>Instale o que faltar (precisa de Python 3.12 e git):<pre class="codigo">python scripts/instalar.py --baixar</pre></li>'
+            '<li>Crie um projeto e ligue a página:<pre class="codigo">python scripts/onboarding.py --novo meu-apto\n'
+            'python iniciar.py apto-3d-projetos/meu-apto</pre></li>'
+            '<li>Nesta mesma aba, no seu computador, arraste o projeto.zip que você recebeu.</li></ol>'
+            '<div id="importar-local"></div></div>'
+            '<div data-painel="docker" hidden><p class="nota">Cria um contêiner com a skill em ~/.agents, CADCraft, SolidCraft '
+            'e o servidor ligado. Precisa do Docker; a imagem é montada na sua máquina.</p>'
+            f'<pre class="codigo">{e(docker)}</pre>'
+            '<p class="nota">Depois abra http://localhost:8765. Seus projetos ficam no volume apto3d-dados. '
+            'Usar IA dentro do contêiner é configuração sua, e as fotos realistas precisam de placa de vídeo.</p></div>')
+
+
+def dados_do_mapa(svg, lista_pecas, linhas, codigos, categorias):
+    """o desenho e, para o cartão do site público, só item, quantidade e valor de cada peça"""
+    if not svg:
+        return ""
+    nomes = categorias or orcamento.CATEGORIAS
+    por_peca = {p["codigo"]: {"rotulo": pecas.rotulo(p), "itens": []} for p in lista_pecas}
+    for l in linhas or []:
+        for c in codigos.get((l["categoria"], l["nome"]), []):
+            if c in por_peca:
+                por_peca[c]["itens"].append({"nome": l["nome"], "categoria": nomes.get(l["categoria"], ""),
+                                             "qtd": f'{l["quantidade"]} {l["unidade"]}', "valor": faixa(l["total_min"], l["total_max"])})
+    texto = json.dumps(por_peca, ensure_ascii=False).replace("<", "\\u003c")
+    return f'<template id="mapa-molde">{svg}</template><script type="application/json" id="pecas-dados">{texto}</script>'
 
 
 def ler_orcamento(arq):
@@ -140,6 +186,7 @@ def main(saida, descricao=None, arq_orcamento=None, com_orcamento=True, destino=
         nome = banco.localizar(saida)[0].name
     else:
         nome = json.loads((saida / "projeto.json").read_text(encoding="utf-8"))["nome"]
+    nome = banco.titulo(saida) or nome
     plantas = sorted(saida.glob("planta_*.png"))
     fotos = sorted((saida / "fotos").glob("*.png"), key=lambda f: (not f.stem.startswith("geral"), f.stem))
     if not plantas and not fotos and not vazia:          # vazia: projeto novo, só com preferências e orçamento
@@ -198,12 +245,6 @@ def main(saida, descricao=None, arq_orcamento=None, com_orcamento=True, destino=
 
         corpo = [] if plantas or fotos else ['<!--vazia--><p class="nota">Ainda não há plantas nem fotos. Comece pela '
                                              'aba <a href="#preferencias">Preferências</a>.</p>']
-        if mapa_svg:
-            corpo.append('<h2>Mapa dos itens</h2><p class="nota">Cada móvel e aparelho tem um código, o mesmo que aparece '
-                         'no orçamento. Passe o mouse ou toque para ver onde fica.</p>'
-                         f'<div id="mapa">{mapa_svg}</div><p class="barra"><button type="button" class="botao" id="mapa-png">'
-                         'Baixar esta vista</button></p><ul class="legenda-pecas">'
-                         + "".join(f'<li>{chips([p["codigo"]])} {e(pecas.rotulo(p))}</li>' for p in pecas_da_planta) + "</ul>")
         if plantas:
             corpo.append('<h2>Plantas</h2><div class="grade">')
             corpo += [figura(f, f, "planta") for f in plantas]
@@ -219,18 +260,19 @@ def main(saida, descricao=None, arq_orcamento=None, com_orcamento=True, destino=
         def arquivo(rotulo, f):
             return anexo(rotulo, f'download="{e(f.name)}" href="{dados_uri(f)}"', tamanho(f.stat().st_size))
 
-        anexos = ['<h2>Projeto completo</h2><ul class="anexos">',
-                  anexo("Baixar tudo (.zip)", 'href="projeto.zip" download', mb), "</ul>"]
+        com_ia = ['<p class="nota">Ainda não há um modelo para compartilhar: gere as plantas primeiro.</p>']
         if plantas or fotos:
             leva = [x for x, tem in (("plantas", plantas), ("fotos", fotos), ("3D", (saida / "projeto.sc").is_file()),
                                      ("preferências", exportado.get("preferencias")), ("orçamento", exportado.get("orcamento"))) if tem]
-            anexos.append('<h2>Usar este modelo no seu computador</h2>'
-                          f'<p class="nota">O arquivo .zip acima é o modelo: {e(", ".join(leva))}. Baixe, guarde numa pasta '
-                          'e envie este pedido à sua IA, trocando o caminho.</p>'
-                          f'<pre id="pedido-ia">{e(modelo.PEDIDO)}</pre>'
-                          '<button type="button" class="botao" onclick="navigator.clipboard.writeText('
-                          "document.getElementById('pedido-ia').textContent).then(()=>this.textContent='Copiado')\">"
-                          'Copiar o pedido</button>')
+            com_ia = [f'<p class="nota">Baixe o <a href="projeto.zip" download>projeto.zip</a> ({mb}; leva {e(", ".join(leva))}), '
+                      'guarde numa pasta e envie este pedido à sua IA, trocando o caminho.</p>',
+                      f'<pre class="codigo" id="pedido-ia">{e(modelo.PEDIDO)}</pre>',
+                      '<button type="button" class="botao" onclick="navigator.clipboard.writeText('
+                      "document.getElementById('pedido-ia').textContent).then(()=>this.textContent='Copiado')\">"
+                      'Copiar o pedido</button>']
+
+        anexos = ['<h2>Projeto completo</h2><ul class="anexos">',
+                  anexo("Baixar tudo (.zip)", 'href="projeto.zip" download', mb), "</ul>"]
         if plantas:
             anexos.append('<h2>Plantas</h2><ul class="anexos">')
             for p in plantas:
@@ -245,8 +287,9 @@ def main(saida, descricao=None, arq_orcamento=None, com_orcamento=True, destino=
 
         codigos = {(l["categoria"], l["nome"]): o["pecas"] for o, l in zip((lista or {}).get("itens", []), linhas or []) if o.get("pecas")}
         partes = {"__TITULO__": e(nome), "__FOTOS__": "".join(corpo),
-                  "__ORCAMENTO__": aba_orcamento(linhas, (lista or {}).get("categorias"), codigos),
-                  "__ANEXOS__": "".join(anexos)}
+                  "__ORCAMENTO__": aba_orcamento(linhas, (lista or {}).get("categorias"), codigos, bool(mapa_svg))
+                                   + dados_do_mapa(mapa_svg, pecas_da_planta, linhas, codigos, (lista or {}).get("categorias")),
+                  "__ANEXOS__": "".join(anexos), "__AMBIENTE__": aba_ambiente("".join(com_ia))}
         # uma passada só: um texto do projeto que contenha "__ANEXOS__" não é substituído de novo
         pagina = re.sub("|".join(partes), lambda m: partes[m[0]], PAGINA.read_text(encoding="utf-8"))
     (pub / "galeria.html").write_text(pagina, encoding="utf-8")

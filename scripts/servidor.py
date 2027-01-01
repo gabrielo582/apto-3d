@@ -5,10 +5,13 @@ Com a pasta_saida ele acha sozinho a galeria (pasta_saida/publicar) e o modelo (
 Escuta só em 127.0.0.1. Neste computador a página 3D aceita abrir outros arquivos.
 --publico (para usar atrás de um túnel, ver publicar.py) é SOMENTE LEITURA: ninguém envia arquivo.
 Ctrl+C encerra."""
+from urllib.parse import unquote
 import atexit, gzip, hashlib, io, json, os, secrets, shutil, signal, sys, tempfile, threading, time, webbrowser, zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import api
+import ambiente
+import historico
 import banco
 import galeria as paginas
 from ferramentas import MCP, achar, pasta_temporaria
@@ -185,19 +188,87 @@ class Pedido(BaseHTTPRequestHandler):
     def com_token(self):
         return secrets.compare_digest(self.headers.get("X-Token", ""), TOKEN)
 
+    def refazer(self):
+        saida = self.galeria.parent
+        paginas.main(saida, historico.descricao_de(saida), destino=self.galeria, vazia=True)
+
+    def abrir_projeto(self, pasta):
+        """passa a servir outro projeto (o importado, ou de volta ao de antes)"""
+        pasta, versao = banco.localizar(pasta)
+        saida = pasta / versao / "saida" if (pasta / versao / "saida").is_dir() else pasta
+        if not (saida / "publicar" / "galeria.html").is_file():
+            paginas.main(saida, historico.descricao_de(saida), vazia=True)
+        classe, inicial = type(self), None
+        if (saida / "projeto.sc").is_file():
+            try:
+                projeto = saida / "projeto.json"
+                inicial = registrar((saida / "projeto.sc").read_bytes(), pasta.name,
+                                    comodos_de(projeto.read_bytes()) if projeto.is_file() else [])
+            except (OSError, ValueError, RuntimeError, SystemExit) as e:
+                print("visita 3D indisponível neste projeto:", e, flush=True)
+        classe.galeria, classe.inicial, api.ORCAMENTO = saida / "publicar", inicial, (pasta, versao)
+
+    def ambiente(self, pedido):
+        """importação pela página: lista zips, importa e troca de projeto"""
+        atual = api.ORCAMENTO[0]
+        if pedido["acao"] == "ver_ambiente":
+            return {"projetos": ambiente.projetos(atual, INICIAL[0]), **ambiente.zips(atual, pedido.get("pasta"))}
+        if pedido["acao"] == "abrir_projeto":
+            alvo = next((p["caminho"] for p in ambiente.projetos(atual, INICIAL[0]) if p["caminho"] == pedido["caminho"]), None)
+            if not alvo:
+                raise ValueError("projeto desconhecido")
+            self.abrir_projeto(alvo)
+            return {"ok": True}
+        achados = ambiente.zips(atual, pedido.get("pasta"))
+        if pedido["arquivo"] not in [a["nome"] for a in achados["arquivos"]]:
+            raise ValueError("esse arquivo não está na pasta")
+        novo, linhas = ambiente.importar(Path(achados["pasta"]) / pedido["arquivo"], pedido["nome"], atual)
+        self.abrir_projeto(novo)
+        return {"ok": True, "log": linhas}
+
+    def receber_modelo(self):
+        try:
+            with REGERAR:
+                novo, linhas = ambiente.enviado(self.rfile, int(self.headers.get("Content-Length", "0")),
+                                                unquote(self.headers.get("X-Arquivo", "")),
+                                                unquote(self.headers.get("X-Nome", "")), api.ORCAMENTO[0])
+                self.abrir_projeto(novo)
+            self.em_json(200, {"ok": True, "log": linhas})
+        except (ValueError, KeyError, TypeError, AttributeError) as e:
+            self.close_connection = True
+            self.em_json(400, {"erro": str(e)})
+        except (Exception, SystemExit) as e:
+            self.close_connection = True
+            print("falha na importação:", e, flush=True)
+            self.em_json(500, {"erro": str(e)[:300]})
+
     def acao(self):
         try:
             tamanho = int(self.headers.get("Content-Length", ""))
             if not 0 < tamanho <= 100_000:
                 raise ValueError("pedido vazio ou grande demais")
             pedido = json.loads(self.rfile.read(tamanho).decode("utf-8"))
-            if pedido.get("acao") == "regerar":
+            nome, pasta, saida = pedido.get("acao"), api.ORCAMENTO[0], self.galeria.parent
+            if nome in ("ver_ambiente", "abrir_projeto", "importar_da_pasta"):
                 with REGERAR:
-                    saida = self.galeria.parent
-                    descricao = saida.parent / "apartamento.py"
-                    paginas.main(saida, descricao if descricao.is_file() else None, destino=self.galeria, vazia=True)
-            else:
+                    return self.em_json(200, self.ambiente(pedido))
+            if nome == "marcar_ponto_historico":
+                historico.marcar(pasta, pedido.get("nome") or "marcado à mão", sempre=True)
+                return self.em_json(200, api.estado())
+            if nome == "voltar_historico":
+                with REGERAR:
+                    historico.voltar(pasta, pedido["ponto"])
+                    self.refazer()
+                return self.em_json(200, api.estado())
+            historico.tentar(pasta, "antes: " + api.ROTULOS.get(nome, "edição na página"))
+            if nome in ("novo_ponto", "apagar_ponto"):
+                api.ponto(pedido, saida)
+            elif nome != "regerar":
                 api.agir(pedido)
+            if nome in ("regerar", "renomear", "novo_ponto", "apagar_ponto"):   # o que muda a página estática
+                with REGERAR:
+                    self.refazer()
+            historico.tentar(pasta, api.ROTULOS.get(nome, "edição na página"))
             self.em_json(200, api.estado())
         except (ValueError, KeyError, TypeError, AttributeError) as e:
             self.em_json(400, {"erro": str(e)})
@@ -231,6 +302,13 @@ class Pedido(BaseHTTPRequestHandler):
             if not self.com_token():
                 return self.nada(403)
             self.em_json(200, api.estado())
+        elif caminho == "/api/historico" and self.edita():
+            if not self.com_token():
+                return self.nada(403)
+            try:
+                self.em_json(200, {"pontos": historico.listar(api.ORCAMENTO[0])})
+            except (OSError, RuntimeError) as e:
+                self.em_json(500, {"erro": str(e)[:300]})
         elif caminho == "/projeto.zip" and self.galeria and (self.galeria / "projeto.zip").is_file():
             zipado = self.galeria / "projeto.zip"
             with zipado.open("rb") as f:
@@ -265,6 +343,8 @@ class Pedido(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.permitido():
             return
+        if self.path == "/api/importar" and self.edita() and self.com_token():
+            return self.receber_modelo()
         if self.path == "/api/acao" and self.edita() and self.com_token():
             return self.acao()
         if self.publico or self.path != "/visao-3d/converter" \
@@ -284,6 +364,9 @@ class Pedido(BaseHTTPRequestHandler):
         except (Exception, SystemExit) as e:
             print("falha na conversão:", e, flush=True)
             self.em_json(500, {"erro": f"não consegui converter: {str(e)[:300]}"})
+
+
+INICIAL = []                     # o projeto que ligou o servidor, para poder voltar a ele
 
 
 class Servidor(ThreadingHTTPServer):
@@ -309,6 +392,7 @@ def main():
     publico, sem_navegador = "--publico" in args, "--sem-navegador" in args
     args = [a for a in args if a not in ("--publico", "--sem-navegador")]
     porta, galeria, modelo = opcao(args, "--porta"), opcao(args, "--galeria"), opcao(args, "--modelo")
+    escutar = opcao(args, "--escutar") or "127.0.0.1"     # 0.0.0.0 só dentro de um contêiner com a porta presa ao 127.0.0.1
     projeto = None
     if args:
         alvo = Path(args[0]).resolve()
@@ -333,6 +417,8 @@ def main():
                 banco.importar_antigo(pasta, versao)
                 if (pasta / banco.NOME).is_file():
                     api.ORCAMENTO = (pasta, versao)
+                    INICIAL[:] = [pasta]
+                    historico.tentar(pasta, "página ligada")
             except (OSError, ValueError, KeyError, RuntimeError) as e:
                 print("edição do orçamento desligada:", e, flush=True)
     if modelo:
@@ -348,11 +434,11 @@ def main():
     if publico and not (Pedido.galeria or Pedido.inicial):
         raise SystemExit("para publicar é preciso uma galeria ou um modelo")
     try:
-        servidor = Servidor(("127.0.0.1", int(porta or PORTA)), Pedido)
+        servidor = Servidor((escutar, int(porta or PORTA)), Pedido)
     except OSError:
         if porta or publico:
             raise SystemExit(f"a porta {porta or PORTA} está ocupada (outro servidor ligado?)")
-        servidor = Servidor(("127.0.0.1", 0), Pedido)
+        servidor = Servidor((escutar, 0), Pedido)
     url = f"http://127.0.0.1:{servidor.server_address[1]}/"
     print(f"Servidor em {url}   visão 3D em {url}visao-3d/   (Ctrl+C para encerrar)", flush=True)
     threading.Thread(target=servidor.serve_forever, daemon=True).start()

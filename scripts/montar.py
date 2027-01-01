@@ -33,6 +33,9 @@ def main():
     if len(args) < 3 or args[2] not in ("1", "2", "3", "tudo"):
         raise SystemExit(__doc__)
     arquivo, saida, etapa, extras = Path(args[0]).resolve(), Path(args[1]).resolve(), args[2], args[3:]
+    import banco, historico
+    projeto = banco.localizar(saida)[0]
+    historico.tentar(projeto, f"antes de gerar (etapa {etapa})", arquivo)
     descrever(arquivo, saida)
     if etapa in ("1", "tudo"):
         rodar("planta2d.py", str(saida), "mobiliada")
@@ -42,6 +45,7 @@ def main():
         descrever(arquivo, saida, CORTE)
         sys.stdout.flush()
         rodar("render.py", str(saida), *extras)
+    historico.tentar(projeto, f"gerou plantas e modelo (etapa {etapa})", arquivo)
 
 
 if __name__ == "__main__":

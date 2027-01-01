@@ -3,6 +3,7 @@ import banco
 import pecas
 import orcamento
 import quiz
+import json
 
 ORCAMENTO = None                                    # (pasta do projeto, versão), definido pelo servidor
 
@@ -20,6 +21,9 @@ def estado():
         grupos = banco.grupos(con, versao)
         tipos = dict(con.execute("SELECT chave, tipo FROM categoria").fetchall())
         lista = banco.lista(con, versao)
+        pendentes = [{"codigo": p["codigo"], "nome": p["nome"], "ambiente": p["ambiente"], "obs": p["obs"]}
+                     for p in pecas.pendentes(con, versao)]
+        titulo = con.execute("SELECT valor FROM projeto WHERE chave = 'titulo'").fetchone()
     linhas = orcamento.montar(lista)
     totais, sem = {}, 0
     for l in linhas:
@@ -34,7 +38,7 @@ def estado():
         it["total_min"], it["total_max"] = (l["total_min"], l["total_max"]) if l else (None, None)
         if it["servico_grupo_id"] and it["estimativa_min"] is not None:     # dentro do grupo, só informativo
             it["total_min"], it["total_max"] = (it["estimativa_min"] * it["quantidade"], it["estimativa_max"] * it["quantidade"])
-    return {"versao": versao, "pecas": da_planta, "perguntas": perguntas, "itens": itens, "grupos": grupos, "produtos": produtos, "lojas": lojas,
+    return {"titulo": titulo[0] if titulo else None, "versao": versao, "pecas": da_planta, "perguntas": perguntas, "itens": itens, "grupos": grupos, "pendentes": pendentes, "produtos": produtos, "lojas": lojas,
             "categorias": [{"chave": c, "nome": n, "basica": c in dict(banco.CATEGORIAS), "servico": tipos.get(c) == "servico"}
                            for c, n in categorias.items()],
             "totais": totais, "sem_preco": sem,
@@ -56,12 +60,34 @@ def item_de_produto(con, d, versao):
     return item
 
 
+ROTULOS = {"renomear": "mudou o nome", "responder": "respondeu uma pergunta", "restaurar_resposta": "voltou uma resposta",
+           "nova_pergunta": "criou uma pergunta", "editar_pergunta": "editou uma pergunta", "escolher": "escolheu um produto",
+           "ligar": "vinculou um produto", "desligar": "desvinculou um produto", "salvar_produto": "salvou um produto",
+           "excluir_produto": "excluiu um produto", "preco": "registrou um preço", "novo_ponto": "marcou um ponto no mapa",
+           "apagar_ponto": "apagou um ponto do mapa", "remover": "removeu um item", "restaurar": "trouxe um item de volta",
+           "regerar": "atualizou os anexos", "ligar_pecas": "ligou itens à planta"}
+
+
+def ponto(d, saida):
+    """cria ou apaga um ponto do mapa; saida = pasta com projeto.json e fotos"""
+    pasta, versao = ORCAMENTO
+    with quiz.abrir(pasta) as con:
+        if d["acao"] == "apagar_ponto":
+            return pecas.apagar_ponto(con, versao, d["codigo"])
+        dados = json.loads((saida / "projeto.json").read_text(encoding="utf-8"))
+        foto = saida / "fotos" / "geral_topo.png"
+        return pecas.criar_ponto(con, versao, dados, d["x"], d["y"], d["nome"], d["categoria"], d.get("obs", ""),
+                                 foto if foto.is_file() else None)
+
+
 def agir(d):
     """uma ação da página. ValueError, KeyError ou TypeError quer dizer pedido inválido: nada é gravado"""
     pasta, versao = ORCAMENTO
     acao = d["acao"]
     with quiz.abrir(pasta) as con:
-        if acao == "responder":
+        if acao == "renomear":
+            con.execute("INSERT OR REPLACE INTO projeto VALUES ('titulo', ?)", (banco.texto(d["titulo"], "nome do projeto", limite=80),))
+        elif acao == "responder":
             quiz.responder(con, d["chave"], d["valor"], "pessoa")
         elif acao == "restaurar_resposta":
             quiz.restaurar(con, int(d["resposta"]))
@@ -121,7 +147,7 @@ def agir(d):
             produto = None if d.get("produto") is None else int(d["produto"])
             pid = banco.salvar_produto(con, d["nome"], d.get("tipo"), d.get("obs"), produto)
             if d.get("preco") is not None or str(d.get("loja") or "").strip() or str(d.get("url") or "").strip():
-                banco.ofertar(con, pid, d.get("loja"), d.get("preco"), d.get("url"), autor="pessoa")
+                banco.ofertar(con, pid, d.get("loja"), d.get("preco"), d.get("url"), autor="pessoa", sem_estoque=d.get("sem_estoque"))
             if d.get("item") is not None:
                 banco.ligar(con, item_de_produto(con, d, versao), pid)
         elif acao == "excluir_produto":
@@ -129,7 +155,7 @@ def agir(d):
                 raise ValueError("o produto está vinculado a uma subcategoria; tire o vínculo antes")
             con.execute("DELETE FROM produto WHERE id = ?", (int(d["produto"]),))
         elif acao == "preco":
-            banco.ofertar(con, int(d["produto"]), d["loja"], d["preco"], d.get("url"), autor="pessoa")
+            banco.ofertar(con, int(d["produto"]), d["loja"], d["preco"], d.get("url"), autor="pessoa", sem_estoque=d.get("sem_estoque"))
         else:
             item = item_da_versao(con, d, versao)
             if acao == "escolher":

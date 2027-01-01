@@ -5,7 +5,7 @@
 (async () => {
   const token = document.querySelector('meta[name=token]').content;
   const aba = document.getElementById('orcamento');
-  const abertos = new Set();
+  const abertos = new Set(['mapa']);          // o mapa começa aberto; os outros, fechados
   let dados, tela, quiz, modal, aviso;
   let visao = 'orcamento', busca = '', tipoFiltro = '';
 
@@ -16,6 +16,10 @@
   const semAcento = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const numero = t => { t = String(t).trim(); return Number(t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t); };
   const web = u => /^https?:\/\//.test(u);
+  // o mapa vem da página; dentro do shadow root ele precisa do próprio tamanho
+  const ESTILO_MAPA = '.mapa svg{width:100%;height:auto;max-height:80vh;display:block;border-radius:10px}'
+    + '.mapa .barra{display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between;align-items:center;padding:8px 0;font-size:13px;opacity:.75}'
+    + '.mapa .botao{cursor:pointer;border:1px solid var(--borda);border-radius:8px;padding:6px 10px}';
 
   function el(marca, atributos = {}, ...filhos) {
     const n = document.createElement(marca);
@@ -101,6 +105,7 @@
       try {
         const preenchido = new FormData(form);
         dados = await chamar('/api/acao', montar(Object.fromEntries(preenchido), preenchido));
+        if (form.dataset.recarregar) return location.reload();
         modal.close(); desenhar(); avisar(sucesso || 'Salvo.');
       } catch (e) {
         erro.textContent = e.message; erro.classList.remove('hidden');
@@ -117,10 +122,25 @@
   }
 
   const tipos = () => [...new Set(dados.produtos.map(p => p.tipo).filter(Boolean))].sort();
+  // o nome do projeto fica no banco; o botão ao lado dele muda
+  const cabecalho = document.querySelector('header h1');
+  const nomeNaPagina = el('span', {}, cabecalho.textContent);
+  function mostrarNome() {
+    if (dados?.titulo) nomeNaPagina.textContent = document.title = dados.titulo;
+  }
+  const renomear = () => formulario({
+    titulo: 'Nome do projeto',
+    explicacao: 'Aparece no topo da página, no build e no modelo compartilhado: quem receber o site vê este nome.',
+    secoes: [[null, [{ nome: 'titulo', rotulo: 'Nome', valor: nomeNaPagina.textContent, obrigatorio: true, inteiro: true }]]],
+    rotulo: 'Salvar nome', sucesso: 'Nome salvo.',
+    montar: v => ({ acao: 'renomear', titulo: v.titulo }),
+  });
+
   const camposPreco = obrigatorio => [
     { nome: 'loja', rotulo: 'Loja', sugestoes: dados.lojas, obrigatorio },
     { nome: 'preco', rotulo: 'Preço (R$)', decimal: true, obrigatorio, ajuda: 'Exemplo: 1.299,90' },
-    { nome: 'url', rotulo: 'Link da página', tipo: 'url', inteiro: true, ajuda: 'Opcional. Começa com http:// ou https://' },
+    { nome: 'url', rotulo: 'Link do produto', tipo: 'url', inteiro: true, ajuda: 'A página onde dá para comprar. Começa com http:// ou https://' },
+    { nome: 'estoque', rotulo: 'Disponibilidade', inteiro: true, opcoes: [['', 'Disponível'], ['1', 'Sem estoque']] },
   ];
 
   function formProduto(p, item) {
@@ -138,16 +158,16 @@
                : 'A mudança vale em todas as subcategorias que usam este produto.',
       secoes, rotulo: item ? 'Cadastrar e vincular' : 'Salvar produto', sucesso: 'Produto salvo.',
       montar: v => ({ acao: 'salvar_produto', produto: p ? p.id : null, item: item?.id ?? null, nome: v.nome, tipo: v.tipo, obs: v.obs,
-                      loja: v.loja || '', url: v.url || '', preco: v.preco ? numero(v.preco) : null }),
+                      loja: v.loja || '', url: v.url || '', preco: v.preco ? numero(v.preco) : null, sem_estoque: v.preco ? v.estoque === '1' : null }),
     });
   }
 
   const formPreco = (p, oferta) => formulario({
     titulo: oferta ? 'Atualizar preço' : 'Adicionar preço em outra loja',
     explicacao: `Produto: ${p.nome}. O preço anterior continua no histórico.`,
-    secoes: [[null, camposPreco(true).map(c => ({ ...c, valor: oferta && c.nome !== 'preco' ? oferta[c.nome] : '' }))]],
+    secoes: [[null, camposPreco(true).map(c => ({ ...c, valor: oferta && c.nome === 'estoque' ? (oferta.sem_estoque ? '1' : '') : oferta && c.nome !== 'preco' ? oferta[c.nome] : '' }))]],
     rotulo: 'Salvar preço', sucesso: 'Preço salvo.',
-    montar: v => ({ acao: 'preco', produto: p.id, loja: v.loja, url: v.url, preco: numero(v.preco) }),
+    montar: v => ({ acao: 'preco', produto: p.id, loja: v.loja, url: v.url, preco: numero(v.preco), sem_estoque: v.estoque === '1' }),
   });
 
   function formVincular(item) {
@@ -313,13 +333,15 @@
     return v.length ? faixa(Math.min(...v), Math.max(...v)) : 'sem preço';
   };
 
+  const semEstoque = o => o.sem_estoque ? selo('sem estoque', 'badge badge-warning badge-sm') : null;
+
   function ofertasDe(p) {
     if (!p.ofertas.length) return el('p', { class: 'text-sm opacity-60' }, 'Nenhum preço guardado.');
     return el('ul', { class: 'divide-y divide-base-300' }, p.ofertas.map(o => el('li', { class: 'py-2' },
       el('div', { class: 'flex flex-wrap items-center gap-x-3 gap-y-1' },
         el('span', { class: 'font-semibold tabular-nums' }, reais(o.preco)),
         web(o.url) ? el('a', { class: 'link link-primary', href: o.url, target: '_blank', rel: 'noopener noreferrer' }, o.loja) : el('span', {}, o.loja),
-        el('span', { class: 'text-xs opacity-60' }, `em ${dia(o.data)}`),
+        el('span', { class: 'text-xs opacity-60' }, `em ${dia(o.data)}`), semEstoque(o),
         botao('Atualizar preço', () => formPreco(p, o), 'btn btn-xs btn-ghost ml-auto')),
       o.historico.length > 1 && el('details', { class: 'text-xs opacity-70' }, el('summary', { class: 'cursor-pointer' }, `Histórico (${o.historico.length})`),
         el('ul', { class: 'pl-4 pt-1' }, o.historico.map(h => el('li', {}, `${dia(h.data)}: ${reais(h.valor)}`)))))));
@@ -399,6 +421,104 @@
       escolhido && item.produtos.length > 1 && botao('Voltar a comparar todas', () => fazer({ acao: 'escolher', item: item.id, produto: null }), 'btn btn-sm btn-ghost mt-2'));
   }
 
+  // ---------------------------------------------------------------- mapa: móveis e eletrodomésticos no lugar deles
+  const NO_MAPA = ['moveis', 'eletrodomesticos'];
+  const ativo = i => !i.removido && !i.fora_da_planta;
+
+  const precoOferta = (p, o, unica) => el('li', { class: 'flex flex-wrap items-center gap-x-2 gap-y-1 py-1' },
+    !unica && el('span', { class: 'font-semibold tabular-nums' }, reais(o.preco)),
+    web(o.url) ? el('a', { class: 'link link-primary', href: o.url, target: '_blank', rel: 'noopener noreferrer' }, o.loja + ' ↗') : el('span', {}, o.loja),
+    el('span', { class: 'text-xs opacity-60' }, `em ${dia(o.data)}`), semEstoque(o),
+    botao('Atualizar', () => formPreco(p, o), 'btn btn-xs btn-ghost ml-auto'));
+
+  function compra(item, p) {
+    const catalogo = dados.produtos.find(x => x.id === p.id) || p;
+    const ofertas = [...catalogo.ofertas].sort((a, b) => a.sem_estoque - b.sem_estoque || a.preco - b.preco);
+    return el('li', { class: p.escolhido ? 'rounded-box border-2 border-primary bg-base-200 p-3' : 'rounded-box border border-base-300 bg-base-200 p-3' },
+      el('div', { class: 'flex items-start gap-2' },
+        el('span', { class: 'min-w-0 flex-1 break-words font-medium' }, p.nome),
+        p.escolhido ? selo('escolhido', 'badge badge-primary badge-sm') : null),
+      el('div', { class: 'text-2xl font-bold tabular-nums text-primary' }, ofertas.length ? reais(ofertas[0].preco) : 'sem preço'),
+      el('ul', { class: 'divide-y divide-base-300' }, ofertas.map(o => precoOferta(catalogo, o, ofertas.length === 1))),
+      el('div', { class: 'mt-2 flex flex-wrap gap-1' },
+        botao(p.escolhido ? 'Desfazer escolha' : 'Escolher este', () => fazer({ acao: 'escolher', item: item.id, produto: p.escolhido ? null : p.id }, 'Escolha salva.'),
+              p.escolhido ? 'btn btn-xs btn-ghost' : 'btn btn-xs btn-primary'),
+        botao('Preço em outra loja', () => formPreco(catalogo), 'btn btn-xs'),
+        botao('Desvincular', () => fazer({ acao: 'desligar', item: item.id, produto: p.id }, 'Desvinculado.'), 'btn btn-xs btn-ghost')));
+  }
+
+  function formLigarItem(codigo) {
+    const livres = dados.itens.filter(i => ativo(i) && !i.pecas.includes(codigo) && !ehServico(i.categoria));
+    formulario({
+      titulo: `Ligar um item à peça ${codigo}`, explicacao: Mapa.rotulo(codigo),
+      secoes: [[null, [{ nome: 'item', rotulo: 'Item do orçamento', inteiro: true, opcoes: livres.map(i => [String(i.id), i.nome]) }]]],
+      rotulo: 'Ligar', sucesso: 'Item ligado.',
+      montar: v => ({ acao: 'ligar_pecas', item: Number(v.item), codigos: [...livres.find(i => String(i.id) === v.item).pecas, codigo] }),
+    });
+  }
+
+  function cartaoDaPeca(codigo) {
+    const ordem = i => NO_MAPA.includes(i.categoria) ? 0 : 1;
+    const itens = dados.itens.filter(i => ativo(i) && i.pecas.includes(codigo)).sort((a, b) => ordem(a) - ordem(b));
+    const nomeDe = chave => dados.categorias.find(c => c.chave === chave)?.nome || chave;
+    return [
+      itens.length ? null : el('p', { class: 'opacity-70' }, 'Nenhum item do orçamento nesta peça.'),
+      itens.map(item => el('section', { class: 'mb-3 border-b border-base-300 pb-3' },
+        el('h4', { class: 'break-words text-base font-bold' }, item.nome),
+        el('div', { class: 'mb-2 flex flex-wrap items-center gap-2 text-xs' }, selo(nomeDe(item.categoria), 'badge badge-ghost badge-sm'),
+          el('span', { class: 'opacity-60' }, `${qtdTexto(item.quantidade)} ${item.unidade}`),
+          el('span', { class: 'ml-auto font-semibold tabular-nums text-primary' }, faixa(item.total_min, item.total_max))),
+        item.confirmar && el('div', { class: 'alert alert-soft alert-warning mb-2 text-xs' }, item.confirmar),
+        item.obs && el('p', { class: 'mb-2 text-xs opacity-70' }, item.obs),
+        item.produtos.length ? el('ul', { class: 'flex flex-col gap-2' }, item.produtos.map(p => compra(item, p)))
+          : el('p', { class: 'text-sm opacity-70' }, item.estimativa_min != null
+              ? `Estimativa: ${faixa(item.estimativa_min, item.estimativa_max)} por ${item.unidade}.` : 'Nenhuma opção de compra ainda.'),
+        el('div', { class: 'mt-2 flex flex-wrap gap-1' },
+          botao('Vincular produto', () => formVincular(item), 'btn btn-xs btn-primary'),
+          botao('Cadastrar produto', () => formProduto(null, item), 'btn btn-xs'),
+          botao('Editar', () => formItem(item), 'btn btn-xs btn-ghost'),
+          botao('Ligar à planta', () => formPecas(item), 'btn btn-xs btn-ghost'),
+          botao('Remover', () => fazer({ acao: 'remover', item: item.id }, 'Removido. Dá para trazer de volta.'), 'btn btn-xs btn-ghost text-error')))),
+      botao('Ligar outro item a esta peça', () => formLigarItem(codigo), 'btn btn-xs btn-ghost'),
+    ];
+  }
+
+  // uma linha por item; passar o mouse no código acende o lugar, clicar abre o cartão
+  const linha = item => el('button', { type: 'button', 'data-pecas': item.pecas.join(' '), 'data-linha': '',
+      class: 'flex w-full cursor-pointer flex-wrap items-center gap-2 rounded-box border border-base-300 bg-base-100 p-2 text-left hover:border-primary' },
+    el('span', { class: 'flex flex-wrap gap-1' }, item.pecas.map(c => el('span', { class: 'badge badge-outline badge-primary badge-sm font-bold' }, c))),
+    el('span', { class: 'min-w-0 flex-1 basis-40 break-words' }, item.nome),
+    item.produtos.length && item.produtos.every(p => { const o = (dados.produtos.find(x => x.id === p.id) || p).ofertas;
+      return o.length && o.every(x => x.sem_estoque); }) ? selo('sem estoque', 'badge badge-warning badge-sm') : null,
+    item.produtos.some(p => p.escolhido) ? selo('escolhido', 'badge badge-success badge-soft badge-sm')
+      : item.produtos.length > 1 ? selo(`${item.produtos.length} opções`, 'badge badge-info badge-soft badge-sm') : null,
+    el('span', { class: 'font-semibold tabular-nums text-primary' }, faixa(item.total_min, item.total_max)));
+
+  function secaoMapa() {
+    const categorias = dados.categorias.filter(c => NO_MAPA.includes(c.chave));
+    const soma = i => categorias.reduce((s, c) => s + (dados.totais[c.chave]?.[i] || 0), 0);
+    const secao = dobra('mapa', 'collapse collapse-arrow border border-base-300 bg-base-200',
+      el('div', { class: 'flex flex-wrap items-center gap-2' },
+        el('h3', { class: 'min-w-0 flex-1 text-base font-bold' }, 'Móveis e eletrodomésticos'),
+        el('span', { class: 'font-semibold tabular-nums text-primary' }, faixa(soma(0), soma(1)))),
+      mapaComPontos(),
+      categorias.map(c => {
+        const itens = dados.itens.filter(i => i.categoria === c.chave);
+        const noMapa = itens.filter(i => ativo(i) && i.pecas.length);
+        const fora = itens.filter(i => !noMapa.includes(i));
+        return el('div', { class: 'mt-3' },
+          el('div', { class: 'mb-1 flex flex-wrap items-baseline gap-2' },
+            el('h4', { class: 'min-w-0 flex-1 text-xs font-semibold uppercase tracking-wide opacity-60' }, c.nome),
+            el('span', { class: 'text-xs tabular-nums opacity-70' }, faixa(...(dados.totais[c.chave] || [null, null])))),
+          el('div', { class: 'grid gap-2 lg:grid-cols-2' }, noMapa.map(linha)),
+          fora.length ? el('div', { class: 'mt-2 flex flex-col gap-2' },
+            el('p', { class: 'text-xs opacity-60' }, 'Sem lugar na planta'), fora.map(subcategoria)) : null,
+          botao('+ Nova subcategoria', () => formSubcategoria(c.chave), 'btn btn-sm btn-ghost mt-1'));
+      }));
+    secao.addEventListener('toggle', () => { if (!secao.open) Mapa.fechar(); });     // o cartão não fica solto na tela
+    return secao;
+  }
+
   function telaOrcamento() {
     const ativos = dados.itens.filter(i => !i.removido && !i.fora_da_planta);
     const numeros = [['Total parcial', faixa(dados.total_min, dados.total_max), `versão ${dados.versao}`],
@@ -414,7 +534,8 @@
         botao('Atualizar anexos', async () => {
           try { await chamar('/api/acao', { acao: 'regerar' }); location.reload(); } catch (e) { avisar(e.message, true); }
         }, 'btn btn-sm btn-ghost')),
-      el('div', { class: 'flex flex-col gap-2' }, dados.categorias.map(c => {
+      el('div', { class: 'flex flex-col gap-2' }, window.Mapa && dados.pecas.length ? secaoMapa() : null,
+        dados.categorias.filter(c => !(window.Mapa && dados.pecas.length && NO_MAPA.includes(c.chave))).map(c => {
         const itens = dados.itens.filter(i => i.categoria === c.chave);
         const grupos = dados.grupos.filter(g => g.categoria === c.chave);
         const soltos = itens.filter(i => !i.servico_grupo_id);
@@ -579,39 +700,185 @@
         el('div', { class: 'flex flex-col gap-2' }, dados.perguntas.filter(p => p.secao === s).map(cartaoPergunta)))));
   }
 
-  // a aba é criada aqui: o site publicado não a tem
-  function criarAba() {
+  // abas que só existem aqui: o site publicado não as tem
+  function criarAba(chave, titulo, noInicio, aoAbrir) {
     const nav = document.querySelector('header nav'), main = document.querySelector('main');
-    const botaoAba = el('button', { role: 'tab', type: 'button', 'data-aba': 'preferencias', 'aria-selected': 'false' }, 'Preferências');
-    const secao = el('section', { id: 'preferencias', role: 'tabpanel', hidden: true });
-    nav.prepend(botaoAba);
+    const botaoAba = el('button', { role: 'tab', type: 'button', 'data-aba': chave, 'aria-selected': 'false' }, titulo);
+    const secao = el('section', { id: chave, role: 'tabpanel', hidden: true });
+    nav[noInicio ? 'prepend' : 'append'](botaoAba);
     main.append(secao);
-    document.head.append(el('style', {}, '@media (max-width:640px){header nav button{font-size:13px;padding-left:2px;padding-right:2px}}'));
     const abrir = () => {
       for (const s of main.querySelectorAll(':scope > section')) s.hidden = s !== secao;
       for (const b of nav.querySelectorAll('button')) b.setAttribute('aria-selected', String(b === botaoAba));
+      aoAbrir?.();
     };
+    const sair = () => { secao.hidden = true; botaoAba.setAttribute('aria-selected', 'false'); };
     nav.addEventListener('click', ev => {
       const b = ev.target.closest('button');
-      if (b === botaoAba) { history.replaceState(null, '', '#preferencias'); abrir(); scrollTo(0, 0); }
-      else if (b) { secao.hidden = true; botaoAba.setAttribute('aria-selected', 'false'); }
+      if (b === botaoAba) { history.replaceState(null, '', '#' + chave); abrir(); scrollTo(0, 0); }
+      else if (b) sair();
     });
-    const pelaUrl = () => {
-      if (location.hash === '#preferencias') abrir();
-      else { secao.hidden = true; botaoAba.setAttribute('aria-selected', 'false'); }
-    };
+    const pelaUrl = () => location.hash === '#' + chave ? abrir() : sair();
     addEventListener('hashchange', pelaUrl);
     pelaUrl();
     return secao;
   }
 
+  // ---------------------------------------------------------------- histórico: voltar a um ponto
+  let linhaDoTempo, secaoHistorico;
+  const quandoPonto = d => new Date(d).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'medium' });
+
+  async function desenharHistorico() {
+    if (!secaoHistorico || secaoHistorico.hidden) return;
+    let pontos;
+    try { pontos = (await chamar('/api/historico')).pontos; }
+    catch (e) { linhaDoTempo.replaceChildren(el('div', { class: 'alert alert-error' }, 'Não consegui ler o histórico: ' + e.message)); return; }
+    linhaDoTempo.replaceChildren(
+      el('h2', { class: 'text-lg font-bold' }, 'Histórico'),
+      el('p', { class: 'mb-3 opacity-70' }, 'Cada mudança guarda um ponto com os arquivos e o banco. Voltar a um ponto não apaga nada: o estado de agora também fica guardado.'),
+      botao('Marcar um ponto agora', () => formulario({
+        titulo: 'Marcar um ponto', explicacao: 'Dê um nome para achar depois. Ex.: "layout aprovado".',
+        secoes: [[null, [{ nome: 'nome', rotulo: 'Nome do ponto', obrigatorio: true, inteiro: true }]]],
+        rotulo: 'Marcar', sucesso: 'Ponto guardado.', montar: v => ({ acao: 'marcar_ponto_historico', nome: v.nome }),
+      }), 'btn btn-sm btn-primary mb-3'),
+      pontos.length ? el('ol', { class: 'divide-y divide-base-300 rounded-box border border-base-300' }, pontos.map((p, i) =>
+        el('li', { class: 'flex flex-wrap items-center gap-2 p-3' },
+          el('div', { class: 'min-w-0 flex-1 basis-full sm:basis-0' },
+            el('div', { class: 'break-words font-medium' }, p.nome),
+            el('div', { class: 'text-xs opacity-60' }, `${quandoPonto(p.data)} · ${p.ponto}`
+              + (p.banco ? ' · dados' : '') + (p.arquivos ? ` · ${p.arquivos} arquivo(s)` : ''))),
+          i === 0 ? selo('estado atual', 'badge badge-primary badge-sm') : botao('Voltar para cá', () => voltarPara(p), 'btn btn-sm'))))
+        : vazio('Nenhum ponto ainda. O primeiro aparece na próxima mudança.'));
+  }
+
+  function voltarPara(p) {
+    abrirModal('Voltar para este ponto?', `"${p.nome}", de ${quandoPonto(p.data)}. Orçamento, respostas, plantas e fotos voltam a como estavam. `
+      + 'O que existe agora fica guardado no histórico. A visita 3D só muda depois de religar o servidor.',
+      el('div', { class: 'modal-action' }, botao('Cancelar', () => modal.close(), 'btn btn-ghost'),
+        botao('Voltar', async ev => {
+          ev.target.disabled = true; ev.target.textContent = 'Voltando...';
+          try { await chamar('/api/acao', { acao: 'voltar_historico', ponto: p.ponto }); location.reload(); }
+          catch (e) { modal.close(); avisar('Não voltei: ' + e.message, true); }
+        }, 'btn btn-warning')));
+  }
+
+  // ---------------------------------------------------------------- pontos que a pessoa marca no mapa
+  function mapaComPontos() {
+    const caixa = Mapa.novo(), svg = caixa.querySelector('svg');
+    let marcando = false;
+    const dica = el('span', { class: 'text-sm opacity-70' });
+    const alternar = ligar => {
+      marcando = ligar;
+      svg.style.cursor = ligar ? 'crosshair' : '';
+      marcar.textContent = ligar ? 'Cancelar' : '+ Marcar um ponto no mapa';
+      dica.textContent = ligar ? 'Clique no lugar da planta onde a coisa vai ficar.' : '';
+    };
+    const marcar = botao('', () => alternar(!marcando), 'btn btn-sm btn-primary');
+    svg.addEventListener('click', ev => {
+      if (!marcando) return;
+      ev.stopPropagation();
+      ev.preventDefault();
+      const p = new DOMPoint(ev.clientX, ev.clientY).matrixTransform(svg.getScreenCTM().inverse());
+      alternar(false);
+      formPonto(p.x, p.y);
+    }, true);
+    alternar(false);
+    return el('div', {}, el('div', { class: 'mb-2 flex flex-wrap items-center gap-2' }, marcar, dica), caixa,
+      dados.pendentes.length ? el('div', { class: 'mt-2 rounded-box border border-info/50 p-3' },
+        el('h4', { class: 'font-semibold' }, `Marcados por você, para desenhar na planta (${dados.pendentes.length})`),
+        el('ul', { class: 'divide-y divide-base-300' }, dados.pendentes.map(p => el('li', { class: 'flex flex-wrap items-center gap-2 py-2' },
+          selo(p.codigo, 'badge badge-info badge-sm'),
+          el('span', { class: 'min-w-0 flex-1 break-words' }, `${p.nome} · ${p.ambiente}` + (p.obs ? ` · ${p.obs}` : '')),
+          botao('Apagar ponto', () => recarregando({ acao: 'apagar_ponto', codigo: p.codigo }), 'btn btn-xs btn-ghost text-error'))))) : null);
+  }
+
+  // o mapa é parte da página: depois de mudar um ponto ela é refeita e recarregada
+  async function recarregando(pedido) {
+    avisar('Atualizando o mapa...');
+    try { await chamar('/api/acao', pedido); location.reload(); }
+    catch (e) { avisar('Não gravou: ' + e.message, true); }
+  }
+
+  function formPonto(x, y) {
+    const categorias = dados.categorias.filter(c => !c.servico).sort((a, b) => NO_MAPA.includes(b.chave) - NO_MAPA.includes(a.chave));
+    formulario({
+      titulo: 'Novo ponto no mapa',
+      explicacao: 'Entra no orçamento e fica na lista do que a IA ainda precisa desenhar na planta.',
+      secoes: [[null, [
+        { nome: 'nome', rotulo: 'O que vai aqui', obrigatorio: true, inteiro: true, ajuda: 'Ex.: Frigobar, Purificador de água.' },
+        { nome: 'categoria', rotulo: 'Categoria', inteiro: true, opcoes: categorias.map(c => [c.chave, c.nome]) },
+        { nome: 'obs', rotulo: 'Detalhes para o desenho', tipo: 'area', inteiro: true, ajuda: 'Medidas, cor, onde encostar.' },
+      ]]],
+      rotulo: 'Marcar ponto', sucesso: 'Ponto marcado.',
+      montar: v => ({ acao: 'novo_ponto', x, y, nome: v.nome, categoria: v.categoria, obs: v.obs }),
+    });
+    // depois de gravar, a página (e o desenho) precisa vir de novo
+    modal.querySelector('form.mt-4').dataset.recarregar = 'sim';
+  }
+
+  // ---------------------------------------------------------------- aba Ambiente: importar sem IA
+  let caixaImportar;
+  async function enviarModelo(arquivo, nome, situacao) {
+    if (!nome.trim()) return avisar('Dê um nome ao projeto novo.', true);
+    situacao.textContent = 'Importando... isso pode levar um minuto.';
+    try {
+      const r = await fetch('/api/importar', { method: 'POST', body: arquivo,
+        headers: { 'X-Token': token, 'X-Nome': encodeURIComponent(nome), 'X-Arquivo': encodeURIComponent(arquivo.name) } });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.erro);
+      location.hash = '#orcamento'; location.reload();
+    } catch (e) { situacao.textContent = ''; avisar('Não importei: ' + e.message, true); }
+  }
+
+  async function desenharImportar(pasta) {
+    if (!caixaImportar) return;
+    let info;
+    try { info = await chamar('/api/acao', { acao: 'ver_ambiente', pasta }); }
+    catch (e) { avisar(e.message, true); if (!pasta) return; return desenharImportar(); }
+    const nome = el('input', { class: 'input w-full', id: 'nome-importado', value: 'modelo-importado', maxlength: '40' });
+    const situacao = el('p', { class: 'text-sm opacity-70', role: 'status' });
+    const escolher = el('input', { type: 'file', accept: '.zip', class: 'file-input w-full', 'aria-label': 'Escolher o projeto.zip' });
+    escolher.onchange = () => escolher.files[0] && enviarModelo(escolher.files[0], nome.value, situacao);
+    const solta = el('div', { class: 'rounded-box border-2 border-dashed border-base-300 p-6 text-center' },
+      el('p', { class: 'mb-2 font-medium' }, 'Arraste o projeto.zip para cá'), escolher);
+    solta.ondragover = ev => { ev.preventDefault(); solta.classList.add('border-primary'); };
+    solta.ondragleave = () => solta.classList.remove('border-primary');
+    solta.ondrop = ev => { ev.preventDefault(); solta.classList.remove('border-primary'); const f = ev.dataTransfer.files[0]; if (f) enviarModelo(f, nome.value, situacao); };
+    const caminho = el('input', { class: 'input min-w-0 flex-1', value: info.pasta, 'aria-label': 'Pasta com os arquivos zip' });
+    caixaImportar.replaceChildren(...[
+      el('h3', { class: 'mt-4 text-base font-bold' }, 'Importar sem IA'),
+      el('p', { class: 'mb-2 opacity-70' }, 'O modelo vira um projeto novo; o atual não muda. Importe só de quem você confia.'),
+      el('label', { class: 'mb-1 block text-sm font-medium', for: 'nome-importado' }, 'Nome do projeto novo'), nome,
+      el('div', { class: 'mt-3' }, solta), situacao,
+      el('h4', { class: 'mt-4 font-semibold' }, 'Ou pegue de uma pasta'),
+      el('div', { class: 'my-2 flex flex-wrap gap-2' }, caminho, botao('Procurar', () => desenharImportar(caminho.value))),
+      info.arquivos.length ? el('ul', { class: 'divide-y divide-base-300 rounded-box border border-base-300' }, info.arquivos.map(a =>
+        el('li', { class: 'flex items-center gap-2 p-2' }, el('span', { class: 'min-w-0 flex-1 break-all' }, `${a.nome} (${qtdTexto(a.mb)} MB)`),
+          botao('Importar', async () => {
+            situacao.textContent = 'Importando...';
+            try { await chamar('/api/acao', { acao: 'importar_da_pasta', pasta: info.pasta, arquivo: a.nome, nome: nome.value }); location.hash = '#orcamento'; location.reload(); }
+            catch (e) { situacao.textContent = ''; avisar('Não importei: ' + e.message, true); }
+          }, 'btn btn-sm btn-primary'))))
+        : el('p', { class: 'text-sm opacity-60' }, 'Nenhum .zip nessa pasta.'),
+      info.projetos.length > 1 ? el('div', {}, el('h4', { class: 'mt-4 font-semibold' }, 'Projetos'),
+        el('ul', { class: 'divide-y divide-base-300 rounded-box border border-base-300' }, info.projetos.map(p =>
+          el('li', { class: 'flex items-center gap-2 p-2' }, el('span', { class: 'min-w-0 flex-1 break-all' }, p.nome),
+            p.aberto ? selo('aberto', 'badge badge-primary badge-sm') : botao('Abrir', async () => {
+              try { await chamar('/api/acao', { acao: 'abrir_projeto', caminho: p.caminho }); location.reload(); }
+              catch (e) { avisar(e.message, true); }
+            }, 'btn btn-sm'))))) : null].filter(Boolean));
+  }
+
   function desenhar() {
+    mostrarNome();
     desenharQuiz();
+    desenharHistorico();
     const guia = (chave, texto) => el('button', { role: 'tab', type: 'button', class: visao === chave ? 'tab tab-active' : 'tab',
       'aria-selected': String(visao === chave), onclick: () => { visao = chave; desenhar(); } }, texto);
     tela.replaceChildren(
       el('div', { role: 'tablist', class: 'tabs tabs-box mb-3 w-fit' }, guia('orcamento', 'Orçamento'), guia('catalogo', `Catálogo de produtos (${dados.produtos.length})`)),
       ...(visao === 'orcamento' ? telaOrcamento() : telaCatalogo()));
+    window.Mapa?.atualizar();
   }
 
   try {
@@ -620,7 +887,7 @@
     dados = estado;
     // regras @property não valem dentro do shadow root; vão para o documento
     document.head.append(el('style', {}, (css.match(/@property [^{]+\{[^}]*\}/g) || []).join('\n')));
-    const envolver = (host, ...filhos) => host.attachShadow({ mode: 'open' }).append(el('style', {}, css),
+    const envolver = (host, ...filhos) => host.attachShadow({ mode: 'open' }).append(el('style', {}, css + ESTILO_MAPA),
       el('div', { 'data-theme': 'apto', class: 'bg-transparent text-sm text-base-content' }, filhos));
     tela = el('div');
     quiz = el('div');
@@ -628,9 +895,26 @@
     aviso = el('div', { class: 'toast toast-end z-50', 'aria-live': 'polite' });
     const sobre = el('div');                    // janelas e avisos ficam fora das abas, que podem estar escondidas
     document.body.append(sobre);
+    cabecalho.replaceChildren(nomeNaPagina, el('button', { type: 'button', onclick: renomear }, 'Editar nome'));
     envolver(sobre, modal, aviso);
     envolver(aba, tela);
-    envolver(criarAba(), quiz);
+    envolver(criarAba('preferencias', 'Preferências', true), quiz);
+    linhaDoTempo = el('div');
+    secaoHistorico = criarAba('historico', 'Histórico', false, () => desenharHistorico());
+    envolver(secaoHistorico, linhaDoTempo);
+    document.head.append(el('style', {}, 'header nav{overflow-x:auto}@media (max-width:640px){header nav button{font-size:13px;flex:1 0 auto;padding-left:6px;padding-right:6px}}'));
+    desenharHistorico();
+    const alvo = document.getElementById('importar-local');
+    if (alvo) {
+      caixaImportar = el('div');
+      envolver(alvo, caixaImportar);
+      desenharImportar();
+    }
+    if (window.Mapa) window.Mapa.conteudo = codigo => {
+      const caixa = el('div');
+      envolver(caixa, cartaoDaPeca(codigo).flat(Infinity).filter(Boolean));
+      return caixa;
+    };
     desenhar();
   } catch (e) {
     aba.prepend(el('p', { class: 'nota' }, 'Não consegui abrir a edição: ' + e.message));

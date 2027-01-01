@@ -150,6 +150,10 @@ def main(args):
     projeto, resto = banco.localizar(args[0])[0], args[1:]
     if not (projeto / banco.NOME).is_file():
         raise SystemExit(f"não há projeto em {projeto} (crie com onboarding.py --novo)")
+    grava = bool(resto) and resto[0] in ("--responder", "--nova")
+    if grava:
+        import historico
+        historico.tentar(projeto, "antes: quiz.py " + resto[0])
     try:
         with abrir(projeto) as con:
             if not resto:
@@ -188,6 +192,8 @@ def main(args):
                 raise SystemExit(__doc__)
     except (ValueError, KeyError, TypeError, AttributeError, OSError) as e:
         raise SystemExit(f"nada foi gravado: {e}")
+    if grava:
+        historico.tentar(projeto, "quiz.py " + resto[0])
     return 0
 
 

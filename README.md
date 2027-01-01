@@ -15,6 +15,34 @@ o que já existe) é preenchida com a pessoa, e só então o desenho começa.
 
 *Imagem de um apartamento de exemplo, não de um projeto real.*
 
+## Rodar no Docker
+
+Sem instalar nada além do Docker. A imagem é montada na sua máquina e baixa CADCraft, SolidCraft e cloudflared dos
+releases oficiais.
+
+```
+git clone https://github.com/gabrielo582/apto-3d.git
+cd apto-3d
+docker build -t apto-3d .
+docker run --rm -p 127.0.0.1:8765:8765 -v apto3d-dados:/dados apto-3d
+```
+
+Abra http://localhost:8765. Os projetos ficam no volume `apto3d-dados`. Mantenha o `127.0.0.1:` no `-p`: quem abre a
+página consegue editar o projeto. Para outra porta, troque as duas juntas:
+`-e APTO3D_PORTA=9000 -p 127.0.0.1:9000:9000`. Fotos realistas precisam de placa de vídeo, que o contêiner não configura.
+
+## Importar um modelo
+
+Na aba **Ambiente** da página local: com IA (copie o pedido), manual (arraste o `projeto.zip`, ou deixe-o em
+`apto-3d-projetos/importar/`) ou Docker. O modelo vira um projeto novo; o atual não muda.
+
+## Desfazer e pontos no mapa
+
+- **Histórico:** cada mudança guarda os arquivos e o banco num git próprio do projeto (precisa do git instalado). A aba
+  Histórico, ou o pedido "volte para como estava antes de ...", restaura um ponto.
+- **Marcar no mapa:** o que você quer comprar e ainda não está na planta vira um ponto no mapa, um item do orçamento e
+  uma pendência para a IA desenhar.
+
 ## Como funciona
 
 Você conversa com a IA; ela faz as perguntas, escreve a descrição do imóvel e roda os scripts.
@@ -234,5 +262,6 @@ O estilo do editor é gerado com [Tailwind CSS](https://tailwindcss.com) e [dais
 
 ## Mapa dos itens
 
-A aba Fotos traz uma vista aérea em que cada móvel e aparelho tem um código (P01, P02...). O mesmo código aparece no
-orçamento: passe o mouse ou toque nele para ver onde a peça fica. Os códigos vão junto no modelo compartilhado.
+Na aba Orçamento, móveis e eletrodomésticos aparecem numa vista aérea em que cada peça tem um código (P01, P02...).
+Passe o mouse no código para ver o lugar e clique para abrir os itens do orçamento daquela peça: no seu computador,
+com os produtos, preços, lojas e datas; no site publicado, só item e valor.

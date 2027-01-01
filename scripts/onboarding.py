@@ -8,6 +8,7 @@ O roteiro de conversa com a pessoa está em references/onboarding.md."""
 import json, shutil, sys
 from pathlib import Path
 
+import historico
 import banco
 import quiz
 
@@ -178,9 +179,17 @@ def main(args):
     if len(args) == 2 and args[0] == "--novo":
         return novo(args[1], em) or 0
     if len(args) == 2 and args[0] == "--versao":
-        return versao(args[1], em) or 0
+        pasta = projeto(args[1], em)
+        historico.tentar(pasta, "antes de criar uma versão nova")
+        versao(args[1], em)
+        historico.tentar(pasta, "versão nova criada")
+        return 0
     if len(args) == 3 and args[0] == "--gravar":
-        return gravar(args[1], args[2]) or 0
+        pasta = banco.localizar(args[1])[0]
+        historico.tentar(pasta, "antes de gravar a ficha")
+        codigo = gravar(args[1], args[2]) or 0
+        historico.tentar(pasta, "ficha gravada")
+        return codigo
     if len(args) == 2 and args[0] == "--mostrar":
         return mostrar(args[1]) or 0
     if len(args) == 2 and args[0] == "--checar":

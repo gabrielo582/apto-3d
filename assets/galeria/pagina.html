@@ -12,14 +12,22 @@
   a { color:var(--cor); }
   header { position:sticky; top:0; z-index:5; background:var(--fundo); border-bottom:1px solid var(--borda); }
   .largura { max-width:1100px; margin:0 auto; padding:0 16px; }
-  h1 { font-size:20px; padding-top:12px; }
+  h1 { font-size:20px; padding-top:12px; display:flex; gap:8px; align-items:center; }
+  h1 button { background:none; border:1px solid var(--borda); border-radius:8px; color:var(--fraco); font:500 13px system-ui; padding:3px 9px; cursor:pointer; flex:none; }
   nav { display:flex; gap:4px; margin-top:8px; }
   nav button { flex:1; max-width:160px; font:600 15px system-ui; color:var(--fraco); background:none; border:0;
     border-bottom:3px solid transparent; padding:10px 4px; cursor:pointer; }
   nav button[aria-selected=true] { color:var(--texto); border-color:var(--cor); }
   button:focus-visible, a:focus-visible, summary:focus-visible { outline:2px solid var(--cor); outline-offset:2px; }
-  main { padding-top:16px; padding-bottom:40px; }
+  main.largura { padding-top:22px; padding-bottom:48px; }        /* .largura sozinha zera o vertical */
   section[hidden], [hidden] { display:none !important; }
+  .sub { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:16px; }
+  .sub .botao[aria-pressed=true] { background:var(--cor); border-color:var(--cor); color:#161513; }
+  .passos { padding-left:20px; } .passos li { margin-bottom:10px; }
+  .codigo { white-space:pre-wrap; overflow-wrap:anywhere; background:var(--cartao); border:1px solid var(--borda); border-radius:10px; padding:13px; margin:6px 0; font-size:13px; }
+  @media (max-width:640px) { header nav { overflow-x:auto; } header nav button { font-size:13px; flex:1 0 auto; padding-left:6px; padding-right:6px; } }
+  /* abrir com #aba rolaria a seção para baixo do menu fixo: a margem mantém a página no topo */
+  [role=tabpanel] { scroll-margin-top:200px; }
   h2 { font-size:17px; margin:20px 0 10px; }
   h2:first-child { margin-top:0; }
   .grade { display:grid; gap:12px; grid-template-columns:repeat(auto-fill, minmax(280px, 1fr)); }
@@ -56,10 +64,25 @@
   ul.anexos a { display:flex; justify-content:space-between; gap:12px; background:var(--cartao);
     border:1px solid var(--borda); border-radius:10px; padding:13px; margin-bottom:8px; text-decoration:none; }
   ul.anexos small { color:var(--fraco); white-space:nowrap; }
-  #mapa svg { width:100%; height:auto; max-height:85vh; display:block; border-radius:10px; }
+  .mapa { padding:0 10px; }
+  .mapa svg { width:100%; height:auto; max-height:80vh; display:block; border-radius:10px; }
+  .mapa .barra { justify-content:space-between; padding:8px 0; color:var(--fraco); font-size:13px; }
+  .mapa .botao { font-size:13px; padding:6px 10px; }
+  #cartao { position:fixed; inset:auto; margin:0; width:min(420px, 94vw); max-height:min(76vh, 640px); overflow:auto; padding:0;
+    color:var(--texto); background:var(--cartao); border:2px solid var(--cor); border-radius:14px; box-shadow:0 14px 45px #000c; }
+  #cartao header { position:sticky; top:0; z-index:3; display:flex; gap:10px; align-items:center; padding:10px 12px;
+    background:var(--cartao); border-bottom:1px solid var(--borda); }
+  #cartao header b { background:var(--cor); color:#161513; border-radius:6px; padding:2px 8px; font-size:13px; }
+  #cartao header span { flex:1; font-size:13px; color:var(--fraco); }
+  #cartao header button { background:none; border:0; color:var(--texto); font-size:22px; line-height:1; cursor:pointer; padding:0 4px; }
+  #cartao .corpo { padding:10px 12px 12px; }
+  .peca-item { padding:8px 0; border-top:1px solid var(--borda); }
+  .peca-item:first-child { border-top:0; }
+  .peca-item b { display:block; font-size:22px; color:var(--cor); font-variant-numeric:tabular-nums; }
+  .peca-item small { color:var(--fraco); }
+  @media (max-width:640px) { #cartao { left:3vw !important; top:auto !important; bottom:8px; max-height:62vh; } }
   .chip { font:700 12px system-ui; background:var(--cartao); color:var(--cor); border:1px solid var(--cor);
     border-radius:6px; padding:2px 6px; margin:4px 4px 0 0; cursor:pointer; }
-  .legenda-pecas { list-style:none; display:grid; gap:6px; grid-template-columns:repeat(auto-fill, minmax(280px, 1fr)); font-size:14px; }
   #pista { position:fixed; z-index:50; width:min(460px, 94vw); background:var(--cartao); border:2px solid var(--cor);
     border-radius:10px; padding:6px; pointer-events:none; box-shadow:0 8px 30px #000a; margin:0; inset:auto; overflow:visible; }
   #pista svg { width:100%; height:auto; max-height:70vh; display:block; }
@@ -85,6 +108,7 @@
     <button role="tab" data-aba="3d">3D</button>
     <button role="tab" data-aba="orcamento">Orçamento</button>
     <button role="tab" data-aba="anexos">Anexos</button>
+    <button role="tab" data-aba="ambiente">Ambiente</button>
   </nav>
 </div></header>
 <main class="largura">
@@ -98,6 +122,7 @@
   </section>
   <section id="orcamento" role="tabpanel" hidden>__ORCAMENTO__</section>
   <section id="anexos" role="tabpanel" hidden>__ANEXOS__</section>
+  <section id="ambiente" role="tabpanel" hidden>__AMBIENTE__</section>
 </main>
 <dialog id="visor" aria-label="Imagem ampliada">
   <div class="barra"><span id="legenda"></span></div>
@@ -129,6 +154,13 @@
   addEventListener('hashchange', () => abrir(location.hash.slice(1)));
   abrir(location.hash.slice(1));
 
+  // aba Ambiente: três jeitos de montar o ambiente
+  const formas = [...document.querySelectorAll('#ambiente [data-forma]')];
+  formas.forEach(b => b.addEventListener('click', () => {
+    for (const x of formas) x.setAttribute('aria-pressed', String(x === b));
+    for (const p of document.querySelectorAll('#ambiente [data-painel]')) p.hidden = p.dataset.painel !== b.dataset.forma;
+  }));
+
   const imagens = [...document.querySelectorAll('figure img')];
   let atual = 0;
   function mostrar(i) {
@@ -142,62 +174,136 @@
   $('prox').onclick = () => mostrar(atual + 1);
   $('fechar').onclick = () => $('visor').close();
   $('visor').addEventListener('keydown', e => { if (e.key === 'ArrowLeft') mostrar(atual - 1); if (e.key === 'ArrowRight') mostrar(atual + 1); });
-  // qualquer elemento com data-pecas="P01 P02" (inclusive os do editor) mostra onde as peças ficam
-  const mapa = document.querySelector('#mapa svg');
-  let pista = null, fixo = null;
-  const acender = (svg, codigos) => svg.querySelectorAll('.peca').forEach(g => {
-    const sim = codigos.includes(g.dataset.cod);
-    g.classList.toggle('ativa', sim);
-    if (sim) g.parentNode.append(g);
+  // mapa dos itens: o mouse só responde no código (P01); a área da peça é só destaque. O clique abre o cartão da peça.
+  const molde = $('mapa-molde');
+  const porPeca = JSON.parse($('pecas-dados')?.textContent || '{}');
+  const mapas = new Set();
+  let pista = null, cartao = null, corpo = null, aberto = null;
+  const acender = codigos => mapas.forEach(m => {
+    if (!m.isConnected) return mapas.delete(m);
+    m.querySelectorAll('[data-cod]').forEach(x => x.classList.toggle('ativa', codigos.includes(x.dataset.cod)));
   });
-  const fechar = () => { pista?.remove(); pista = fixo = null; if (mapa) acender(mapa, []); };
-  function mostrarPecas(alvo) {
-    if (!mapa) return;
-    const codigos = alvo.dataset.pecas.split(' ');
-    if (!$('fotos').hidden && alvo.closest('#fotos')) return acender(mapa, codigos);   // o mapa já está na tela
-    pista?.remove();
-    pista = document.createElement('div');
-    pista.id = 'pista';
-    pista.popover = 'manual';                                 // fica acima até das janelas do editor
-    const copia = mapa.cloneNode(true);
-    pista.append(copia);
+  const repouso = () => acender(aberto ? [aberto] : []);
+  const semPista = () => { pista?.remove(); pista = null; };
+  function criar(tag, atributos = {}, ...filhos) {
+    const n = Object.assign(document.createElement(tag), atributos);
+    n.append(...filhos);
+    return n;
+  }
+  const desenho = () => {
+    const svg = molde.content.querySelector('svg').cloneNode(true);
+    mapas.add(svg);
+    return svg;
+  };
+  function baixar() {
+    const copia = molde.content.querySelector('svg').cloneNode(true);
+    const im = new Image();
+    im.onload = () => {
+      const t = criar('canvas', { width: im.width, height: im.height });
+      t.getContext('2d').drawImage(im, 0, 0);
+      criar('a', { href: t.toDataURL('image/png'), download: 'mapa_dos_itens.png' }).click();
+    };
+    im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(copia));
+  }
+  window.Mapa = !molde ? null : {
+    // o editor local troca esta função para mostrar produtos, lojas e preços (que não vão a público)
+    conteudo(codigo) {
+      const itens = porPeca[codigo]?.itens || [];
+      return criar('div', {}, ...(itens.length ? itens.map(i => criar('div', { className: 'peca-item' },
+        criar('div', { textContent: i.nome }), criar('b', { textContent: i.valor }),
+        criar('small', { textContent: `${i.categoria} · ${i.qtd}` })))
+        : [criar('p', { className: 'nota', textContent: 'Nenhum item do orçamento nesta peça.' })]));
+    },
+    rotulo: codigo => porPeca[codigo]?.rotulo || '',
+    novo() {
+      const svg = desenho();
+      const caixa = criar('div', { className: 'mapa' }, svg, criar('div', { className: 'barra' },
+        criar('span', { textContent: 'Passe o mouse num código para ver o lugar. Clique para ver o item.' }),
+        criar('button', { type: 'button', className: 'botao', textContent: 'Baixar o mapa', onclick: baixar })));
+      requestAnimationFrame(repouso);
+      return caixa;
+    },
+    abrir(codigo, ancora) {
+      semPista();
+      const r = ancora.getBoundingClientRect();
+      if (!cartao) {
+        cartao = criar('div', { id: 'cartao', popover: 'manual' });
+        cartao.setAttribute('role', 'dialog');
+        document.body.append(cartao);
+      }
+      aberto = codigo;
+      this.atualizar();
+      cartao.showPopover?.();
+      repouso();
+      // ao lado do código clicado, sem sair da tela
+      const c = cartao.getBoundingClientRect(), largura = document.documentElement.clientWidth;
+      const direita = r.right + 14 + c.width < largura;
+      cartao.style.left = Math.max(8, direita ? r.right + 14 : r.left - c.width - 14) + 'px';
+      cartao.style.top = Math.max(8, Math.min(r.top - 40, innerHeight - c.height - 8)) + 'px';
+    },
+    atualizar() {
+      repouso();
+      if (!aberto || !cartao) return;
+      const rolagem = cartao.scrollTop;
+      const fechar = criar('button', { type: 'button', textContent: '×', onclick: () => this.fechar() });
+      fechar.setAttribute('aria-label', 'Fechar');
+      corpo = criar('div', { className: 'corpo' }, this.conteudo(aberto));
+      cartao.replaceChildren(criar('header', {}, criar('b', { textContent: aberto }),
+        criar('span', { textContent: this.rotulo(aberto) }), fechar), corpo);
+      cartao.scrollTop = rolagem;
+    },
+    fechar() { cartao?.remove(); cartao = aberto = null; semPista(); repouso(); },
+  };
+  document.querySelectorAll('.mapa-lugar').forEach(l => window.Mapa && l.append(window.Mapa.novo()));
+
+  const achar = ev => {
+    const caminho = ev.composedPath().filter(n => n.dataset);
+    const peca = caminho.find(n => n.classList?.contains('peca'));
+    return { peca, marca: caminho.find(n => n.dataset.pecas), dentro: caminho.includes(cartao), janela: caminho.some(n => n.tagName === 'DIALOG') };
+  };
+  function previa(marca, codigos) {                          // código fora do mapa: mostra uma miniatura ao lado
+    semPista();
+    pista = criar('div', { id: 'pista', popover: 'manual' }, desenho());
     document.body.append(pista);
     pista.showPopover?.();
-    acender(copia, codigos);
-    const r = alvo.getBoundingClientRect(), p = pista.getBoundingClientRect();
+    acender(codigos);
+    const r = marca.getBoundingClientRect(), p = pista.getBoundingClientRect();
     pista.style.left = Math.max(8, Math.min(r.left, document.documentElement.clientWidth - p.width - 8)) + 'px';
     pista.style.top = (r.bottom + p.height + 8 < innerHeight ? r.bottom + 8 : Math.max(8, r.top - p.height - 8)) + 'px';
   }
-  const marcado = ev => ev.composedPath().find(n => n.dataset?.pecas);
-  for (const tipo of ['pointerover', 'focusin']) {
-    document.addEventListener(tipo, ev => { const a = marcado(ev); if (a && !fixo && ev.pointerType !== 'touch') mostrarPecas(a); });
-  }
-  for (const tipo of ['pointerout', 'focusout']) document.addEventListener(tipo, ev => { if (marcado(ev) && !fixo) fechar(); });
-  document.addEventListener('click', ev => {
-    const a = marcado(ev);
-    if (!a || a.tagName !== 'BUTTON') return fechar();         // nas listas de marcar, o clique marca a caixa
+  for (const tipo of ['pointerover', 'focusin']) document.addEventListener(tipo, ev => {
+    if (!window.Mapa || ev.pointerType === 'touch') return;
+    const { peca, marca, dentro } = achar(ev);
+    if (peca) return acender([peca.dataset.cod, ...(aberto ? [aberto] : [])]);
+    if (!marca) return;
+    const codigos = marca.dataset.pecas.split(' ');
+    if (marca.tagName === 'BUTTON' && marca.dataset.linha === undefined && !dentro && !aberto) previa(marca, codigos);
+    else acender([...codigos, ...(aberto ? [aberto] : [])]);
+  });
+  for (const tipo of ['pointerout', 'focusout']) document.addEventListener(tipo, ev => {
+    const { peca, marca } = achar(ev);
+    if (peca || marca) { semPista(); repouso(); }
+  });
+  function clicar(ev) {
+    if (!window.Mapa) return;
+    const { peca, marca, dentro, janela } = achar(ev);
+    const alvo = peca || (marca?.tagName === 'BUTTON' ? marca : null);
+    if (!alvo) {
+      if (aberto && !dentro && !janela) window.Mapa.fechar();
+      return;
+    }
     ev.preventDefault();
     ev.stopPropagation();
-    if (fixo === a) return fechar();
-    fechar();
-    fixo = a;
-    mostrarPecas(a);
-  }, true);
-  addEventListener('keydown', ev => { if (ev.key === 'Escape') fechar(); });
-  addEventListener('scroll', () => { if (pista) fechar(); }, { passive: true });
-  if ($('mapa-png')) $('mapa-png').onclick = () => {
-    const copia = mapa.cloneNode(true);
-    acender(copia, []);
-    const im = new Image();
-    im.onload = () => {
-      const t = document.createElement('canvas');
-      t.width = im.width; t.height = im.height;
-      t.getContext('2d').drawImage(im, 0, 0);
-      const a = document.createElement('a');
-      a.href = t.toDataURL('image/png'); a.download = 'mapa_dos_itens.png'; a.click();
-    };
-    im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(copia));
-  };
+    window.Mapa.abrir(peca ? peca.dataset.cod : marca.dataset.pecas.split(' ')[0], alvo);
+  }
+  document.addEventListener('click', clicar, true);
+  addEventListener('keydown', ev => {
+    const { peca, janela } = achar(ev);
+    if (peca && (ev.key === 'Enter' || ev.key === ' ')) clicar(ev);
+    else if (ev.key === 'Escape' && !janela) window.Mapa?.fechar();
+  });
+  addEventListener('scroll', () => { if (pista) { semPista(); repouso(); } }, { passive: true });
+  addEventListener('hashchange', () => window.Mapa?.fechar());
   // anexos que são a mesma imagem da aba Fotos: reaproveita, para não embutir duas vezes
   document.querySelectorAll('a[data-imagem]').forEach(a => {
     const im = imagens.find(x => x.dataset.nome === a.dataset.imagem);

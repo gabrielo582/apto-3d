@@ -418,6 +418,37 @@ def armario_correr(x, y, frente="S", larg=1.90, prof=.18, alt=None, cor=CASTANHO
             box(u, -.008, .95, u + .016, .004, 1.30, PRETO)
 
 
+def estante_mosaico(x, y, frente="S", larg=1.90, prof=.18, alt=None, cor=CASTANHO, portas=(2, 4),
+                    padrao=((1, 2, 3), (3, 1, 2), (2, 3, 1), (1, 2, 3)), rotulo="ARMÁRIO", nome="Armario"):
+    """estante rasa com nichos de alturas variadas. padrao: um grupo por módulo (da esquerda para a direita de quem
+    olha); em cada grupo, de cima para baixo, em quantas partes iguais cada bloco é dividido. portas: os módulos
+    (contando de 1) que têm porta de abrir; as prateleiras existem atrás delas também"""
+    alt = P["H"] if alt is None else alt
+    n = len(padrao)
+    w = larg / n
+    with movel(nome, x, y, larg, prof, frente, rotulo):
+        box(0, .03, 0, larg, prof, .08, PRETO)
+        box(0, prof - .012, .08, larg, prof, alt, cor)                          # fundo
+        for k in range(n + 1):                                                  # divisórias
+            u = min(max(k * w - .009, 0), larg - .018)
+            box(u, .022, .08, u + .018, prof - .012, alt, cor)
+        for k, blocos in enumerate(padrao):
+            porta = k + 1 in portas
+            frente_y = .022 if porta else 0
+            bloco = (alt - .08 - .022) / len(blocos)
+            for i, partes in enumerate(blocos):
+                base = .08 + bloco * (len(blocos) - 1 - i)
+                box(k * w, frente_y, base, (k + 1) * w, prof - .012, base + .022, cor)            # piso do bloco
+                for j in range(1, partes):
+                    z = base + bloco * j / partes
+                    box(k * w, frente_y, z, (k + 1) * w, prof - .012, z + .018, cor)
+            box(k * w, frente_y, alt - .022, (k + 1) * w, prof - .012, alt, cor)                  # tampo
+            if porta:
+                box(k * w + .004, .002, .08, (k + 1) * w - .004, .02, alt - .004, cor)
+                u = k * w + (w - .05 if k % 2 == 0 else .038)
+                box(u, -.01, .95, u + .012, .002, 1.30, PRETO)
+
+
 def guarda_roupa(x, y, frente="S", larg=1.60, prof=.60, alt=None, cor=MADEIRA, rotulo="GUARDA-ROUPA"):
     armario(x, y, frente, larg, prof, alt, cor, rotulo, "Guarda-roupa")
 
@@ -502,7 +533,7 @@ def cadeira_escritorio(x, y, frente="S", rotulo="CADEIRA"):
 
 
 def balcao(x, y, frente="S", larg=1.40, prof=.40, alt=1.05, rotulo="BALCÃO", cor=None):
-    """o lado ripado é o fundo; os bancos ficam do lado do fundo"""
+    """o lado ripado é o fundo (o oposto de `frente`): vire-o para a sala e ponha os bancos do lado aberto"""
     with movel("Balcao", x, y, larg, prof, frente, rotulo):
         box(0, 0, alt - .04, larg, prof, alt, cor or MADEIRA)
         for px in (.02, larg - .055):

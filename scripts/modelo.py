@@ -59,7 +59,7 @@ def exportar(saida, nome, lista=None, linhas=None, com_preferencias=True):
                 dados["preferencias"] = preferencias(con)
             lista_pecas = pecas.listar(con, banco.localizar(saida)[1])
             if lista_pecas:
-                dados["pecas"] = [{k: p[k] for k in pecas.CAMPOS} for p in lista_pecas]
+                dados["pecas"] = [{**{k: p[k] for k in pecas.CAMPOS}, "manual": p["manual"]} for p in lista_pecas]
             if linhas is not None and "categorias" in lista:
                 dados["orcamento"] = orcamento(con, lista, linhas)
     return dados
@@ -134,8 +134,8 @@ def gravar_pecas(con, versao, modelo, anotar):
             medidas = [float(p[k]) for k in ("x", "y", "w", "d", "z")]
             if not all(-1000 < v < 1000 for v in medidas):
                 raise ValueError("medida fora do esperado")
-            ids[codigo] = con.execute(f"INSERT INTO peca (versao, {', '.join(pecas.CAMPOS)}) VALUES ({', '.join('?' * 10)})",
-                                      (versao, codigo, *textos, *medidas)).lastrowid
+            ids[codigo] = con.execute(f"INSERT INTO peca (versao, {', '.join(pecas.CAMPOS)}, manual) VALUES ({', '.join('?' * 11)})",
+                                      (versao, codigo, *textos, *medidas, int(bool(p.get("manual"))))).lastrowid
         except (ValueError, KeyError, TypeError) as e:
             anotar(f"aviso: peça ignorada: {e}")
     for i in modelo.get("orcamento", {}).get("itens", []):
@@ -269,7 +269,7 @@ def _importar(origem, nome, em, anotar):
                 alvo.write_bytes(arquivos[caminho])
         with quiz.abrir(pasta) as con:
             if modelo.get("nome"):
-                con.execute("INSERT OR REPLACE INTO projeto VALUES ('nome', ?)", (banco.texto(modelo["nome"], "nome"),))
+                con.executemany("INSERT OR REPLACE INTO projeto VALUES (?, ?)", [(k, banco.texto(modelo["nome"], "nome")) for k in ("nome", "titulo")])
             preferidas = gravar_preferencias(con, modelo.get("preferencias", []), anotar)
             itens = gravar_orcamento(con, "v1", modelo.get("orcamento", {}))
             gravar_pecas(con, "v1", modelo, anotar)

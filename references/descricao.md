@@ -34,6 +34,7 @@ Assinatura geral: `movel_x(x, y, frente="S", larg=, prof=)`.
 | `cama` | 1,40 x 1,90 (solteiro 0,90; queen 1,58 x 2,00) |
 | `criado_mudo` | 0,40 x 0,40 |
 | `guarda_roupa`, `armario` (até o teto) | 1,60 x 0,60; `alt=`, `cor=` |
+| `estante_mosaico` | rasa, nichos de alturas variadas; `padrao=` (um grupo por módulo, blocos de cima para baixo divididos em 1, 2 ou 3), `portas=(2, 4)`, `cor=` |
 | `armario_correr` | raso; alterna vão aberto com prateleiras e porta de correr; `modulos=4`, `prateleiras=4`, `cor=` |
 | `armario_aereo` | 1,20 x 0,35; `z0=1.50`, `nome=`; não aparece na planta |
 | `sofa` | 1,60 x 0,85 |
