@@ -12,7 +12,7 @@ import banco
 PASTA = ".historico"
 COPIA = "historico/dados.db"                     # a cópia do banco que entra em cada ponto
 DESCRICAO = "historico/apartamento.py"           # a descrição, quando ela mora fora da pasta do projeto
-FORA = ("/.historico/", "publicar/", "build/", "/dados.db*", "/dados.antes-de-*", "*.zip", "*.bak", "*.log", "__pycache__/")
+FORA = ("/.historico/", "publicar/", "build/", "/dados.db*", "/dados.antes-de-*", "*.zip", "*.bak", "*.log", "__pycache__/", "extensoes/teste/")
 TRAVA = threading.Lock()
 
 

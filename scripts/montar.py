@@ -15,8 +15,17 @@ def descrever(arquivo, saida, corte=None):
     else:
         os.environ.pop("CORTE", None)
     sys.path.insert(0, str(AQUI))
-    import conferir, maquete
+    import apto_api, banco, conferir, maquete
     maquete.P = None
+    nomes = apto_api.carregar(banco.localizar(saida)[0])
+    if nomes:
+        print("extensões do projeto:", ", ".join(nomes), flush=True)
+        estado, mudou = apto_api.conferir(banco.localizar(saida)[0])
+        if estado == "mudou" and not os.environ.get("APTO_CHECANDO"):
+            raise SystemExit("a skill mudou em partes que as suas extensões sobrescrevem: " + ", ".join(mudou) +
+                             "\nRevise (references/extensoes.md) e rode: extensoes.py checar <projeto>")
+        if estado == "nunca" and not os.environ.get("APTO_CHECANDO"):
+            print("AVISO: extensões ainda não checadas: rode extensoes.py checar <projeto>", flush=True)
     runpy.run_path(str(arquivo), run_name="apartamento")
     if maquete.P is None:
         raise SystemExit("a descrição precisa chamar iniciar() (veja assets/exemplo/apartamento.py)")

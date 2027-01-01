@@ -180,6 +180,11 @@ def ler_orcamento(arq):
 
 def main(saida, descricao=None, arq_orcamento=None, com_orcamento=True, destino=None, vazia=False, com_preferencias=True):
     saida = Path(saida).resolve()
+    import apto_api                          # as compras de móveis de extensão entram no vínculo com o mapa
+    try:
+        apto_api.carregar(banco.localizar(saida)[0])
+    except SystemExit as erro:
+        print("aviso:", erro, flush=True)
     pub = Path(destino) if destino else saida / "publicar"
     pub.mkdir(parents=True, exist_ok=True)
     if vazia and not (saida / "projeto.json").is_file():

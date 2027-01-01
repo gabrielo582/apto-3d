@@ -226,49 +226,73 @@ def _com_vaos(r, cor, altura):
             box(x0, y0, z0, x1, y1, z1, cor)
 
 
-def _arquitetura():
-    H, HP = P["H"], P["HP"]
-    P["grupo"] = "Paredes"
-    for r in P["paredes"]:
-        _com_vaos(r, P["cor_parede"], H)
-    for r, cor, z1 in P["paineis"]:
-        _com_vaos(r, cor, H if z1 is None else z1)
-    P["grupo"] = "Pisos"
-    for r in P["paredes"]:                                     # base sob as paredes
-        box(r[0], r[1], -.12, r[2], r[3], -.012, TOPO)
-    for c in P["comodos"]:
-        x0, y0, x1, y1 = c["r"]
-        box(x0, y0, -.12, x1, y1, -.012, TOPO)
-        box(x0, y0, -.012, x1, y1, 0, PISOS[c["piso"]])
-        if c["piso"] == "porcelanato":
-            m = .60
-            for k in range(1, int((x1 - x0) / m - .01) + 1):
-                box(x0 + k * m, y0, 0, x0 + k * m + .003, y1, .0004, "#8f8b83")
-            for k in range(1, int((y1 - y0) / m - .01) + 1):
-                box(x0, y0 + k * m, 0, x1, y0 + k * m + .003, .0004, "#8f8b83")
-    for v in P["vaos"]:                                        # soleiras
-        if v[4] == 0:
-            box(v[0], v[1], -.012, v[2], v[3], .002, GRANITO)
-    P["grupo"] = "Rodapes"
-    for c in P["comodos"]:
-        x0, y0, x1, y1 = c["r"]
-        for r in ((x0, y0, x1, y0 + .012), (x0, y1 - .012, x1, y1), (x0, y0, x0 + .012, y1), (x1 - .012, y0, x1, y1)):
-            deitado = r[2] - r[0] > r[3] - r[1]
-            trechos = [(r[0], r[2]) if deitado else (r[1], r[3])]
-            for v in P["vaos"]:
-                encosta = (v[1] - .02 <= r[3] and v[3] + .02 >= r[1]) if deitado else \
-                          (v[0] - .02 <= r[2] and v[2] + .02 >= r[0])
-                if v[4] > 0 or not encosta:
-                    continue
-                a, b = (v[0], v[2]) if deitado else (v[1], v[3])
-                trechos = [t for p, q in trechos for t in ((p, min(q, a)), (max(p, b), q)) if t[1] - t[0] > .02]
-            for a, b in trechos:
-                if deitado:
-                    box(a, r[1], 0, b, r[3], .07, RODAPE)
-                else:
-                    box(r[0], a, 0, r[2], b, .07, RODAPE)
-    P["grupo"] = "Janelas"
-    for j in P["janelas"]:
+class Arquitetura:
+    """desenha o que não é móvel, a partir de P. É a interface que uma extensão herda (references/extensoes.md):
+    troque só o método que precisar e chame super() para manter o resto."""
+
+    def desenhar(self):
+        self.paredes()
+        self.pisos()
+        self.rodapes()
+        self.janelas()
+        self.portas()
+
+    def paredes(self):
+        """paredes pintadas e revestimentos, já com os vãos"""
+        H, HP = P["H"], P["HP"]
+        P["grupo"] = "Paredes"
+        for r in P["paredes"]:
+            _com_vaos(r, P["cor_parede"], H)
+        for r, cor, z1 in P["paineis"]:
+            _com_vaos(r, cor, H if z1 is None else z1)
+
+    def pisos(self):
+        """pisos dos cômodos, juntas do porcelanato e soleiras"""
+        P["grupo"] = "Pisos"
+        for r in P["paredes"]:                                     # base sob as paredes
+            box(r[0], r[1], -.12, r[2], r[3], -.012, TOPO)
+        for c in P["comodos"]:
+            x0, y0, x1, y1 = c["r"]
+            box(x0, y0, -.12, x1, y1, -.012, TOPO)
+            box(x0, y0, -.012, x1, y1, 0, PISOS[c["piso"]])
+            if c["piso"] == "porcelanato":
+                m = .60
+                for k in range(1, int((x1 - x0) / m - .01) + 1):
+                    box(x0 + k * m, y0, 0, x0 + k * m + .003, y1, .0004, "#8f8b83")
+                for k in range(1, int((y1 - y0) / m - .01) + 1):
+                    box(x0, y0 + k * m, 0, x1, y0 + k * m + .003, .0004, "#8f8b83")
+        for v in P["vaos"]:                                        # soleiras
+            if v[4] == 0:
+                box(v[0], v[1], -.012, v[2], v[3], .002, GRANITO)
+
+    def rodapes(self):
+        """rodapés, interrompidos nas portas"""
+        P["grupo"] = "Rodapes"
+        for c in P["comodos"]:
+            x0, y0, x1, y1 = c["r"]
+            for r in ((x0, y0, x1, y0 + .012), (x0, y1 - .012, x1, y1), (x0, y0, x0 + .012, y1), (x1 - .012, y0, x1, y1)):
+                deitado = r[2] - r[0] > r[3] - r[1]
+                trechos = [(r[0], r[2]) if deitado else (r[1], r[3])]
+                for v in P["vaos"]:
+                    encosta = (v[1] - .02 <= r[3] and v[3] + .02 >= r[1]) if deitado else \
+                              (v[0] - .02 <= r[2] and v[2] + .02 >= r[0])
+                    if v[4] > 0 or not encosta:
+                        continue
+                    a, b = (v[0], v[2]) if deitado else (v[1], v[3])
+                    trechos = [t for p, q in trechos for t in ((p, min(q, a)), (max(p, b), q)) if t[1] - t[0] > .02]
+                for a, b in trechos:
+                    if deitado:
+                        box(a, r[1], 0, b, r[3], .07, RODAPE)
+                    else:
+                        box(r[0], a, 0, r[2], b, .07, RODAPE)
+
+    def janelas(self):
+        P["grupo"] = "Janelas"
+        for j in P["janelas"]:
+            self.janela(j)
+
+    def janela(self, j):
+        """uma janela: j = {"r", "peitoril", "verga", "folhas"}"""
         x0, y0, x1, y1 = j["r"]
         z0, z1, n = j["peitoril"], j["verga"], j["folhas"]
         deitada = x1 - x0 > y1 - y0
@@ -286,10 +310,16 @@ def _arquitetura():
             peca(u, u + .03, .025, z0, z1, PRETO)
         for z in (z0, z1 - .03):
             peca(a, b, .025, z, z + .03, PRETO)
-    for i, d in enumerate(P["portas"]):
-        if d["tipo"] == "vao":
-            continue
-        P["grupo"] = f"Porta {i + 1}"
+
+    def portas(self):
+        for i, d in enumerate(P["portas"]):
+            if d["tipo"] != "vao":
+                self.porta(i + 1, d)
+
+    def porta(self, numero, d):
+        """uma porta: d = {"r", "tipo", "abre", "dobradica", "cor", "folhas"}"""
+        H, HP = P["H"], P["HP"]
+        P["grupo"] = f"Porta {numero}"
         x0, y0, x1, y1 = d["r"]
         deitada = x1 - x0 > y1 - y0
         c = (y0 + y1) / 2 if deitada else (x0 + x1) / 2
@@ -316,37 +346,43 @@ def _arquitetura():
                     box(c + desvio - .012, u0, .02, c + desvio + .012, u1, HP - .02, d["cor"] or OFFWHITE)
             folha(a, b, min(meia, .03), HP - .02, HP, PRETO)    # trilho de cima
         elif d["tipo"] == "correr":
-            _porta_de_correr(d, deitada)
+            self.porta_de_correr(d, deitada)
         else:
             folha(a, b, .02, 0, HP, d["cor"] or MADEIRA)
 
+    def porta_de_correr(self, d, deitada):
+        """folha por fora da parede, maior que o vão, pendurada num trilho que segue para o lado onde ela corre"""
+        x0, y0, x1, y1 = d["r"]
+        HP = P["HP"]
+        a, b = (x0, x1) if deitada else (y0, y1)
+        menor = d["abre"] in ("S", "O")                          # face de menor y (parede deitada) ou menor x
+        face = (y0 if menor else y1) if deitada else (x0 if menor else x1)
+        fora = -1 if menor else 1
 
-def _porta_de_correr(d, deitada):
-    """folha por fora da parede, maior que o vão, pendurada num trilho que segue para o lado onde ela corre"""
-    x0, y0, x1, y1 = d["r"]
-    HP = P["HP"]
-    a, b = (x0, x1) if deitada else (y0, y1)
-    menor = d["abre"] in ("S", "O")                          # face de menor y (parede deitada) ou menor x
-    face = (y0 if menor else y1) if deitada else (x0 if menor else x1)
-    fora = -1 if menor else 1
+        def peca(u0, u1, v0, v1, za, zb, cor):                   # v = distância da face da parede para fora
+            p, q = sorted((face + fora * v0, face + fora * v1))
+            if deitada:
+                box(u0, p, za, u1, q, zb, cor)
+            else:
+                box(p, u0, za, q, u1, zb, cor)
+        cor = d["cor"] or MADEIRA
+        peca(a - .03, b + .03, .008, .045, .012, HP + .03, cor)
+        para_fim = d["dobradica"] == "fim"
+        curso = (b - a)
+        peca(a - .04 if para_fim else a - .04 - curso, b + .04 + curso if para_fim else b + .04,
+             0, .03, HP + .05, HP + .09, PRETO)
+        for u in (a + .08, b - .12):                             # roldanas
+            peca(u, u + .04, .045, .052, HP - .06, HP + .08, PRETO)
+        puxador = a + .06 if para_fim else b - .085
+        peca(puxador, puxador + .025, .045, .075, .90, 1.25, PRETO)
+        peca(puxador, puxador + .025, -.004, .008, .90, 1.25, PRETO)
 
-    def peca(u0, u1, v0, v1, za, zb, cor):                   # v = distância da face da parede para fora
-        p, q = sorted((face + fora * v0, face + fora * v1))
-        if deitada:
-            box(u0, p, za, u1, q, zb, cor)
-        else:
-            box(p, u0, za, q, u1, zb, cor)
-    cor = d["cor"] or MADEIRA
-    peca(a - .03, b + .03, .008, .045, .012, HP + .03, cor)
-    para_fim = d["dobradica"] == "fim"
-    curso = (b - a)
-    peca(a - .04 if para_fim else a - .04 - curso, b + .04 + curso if para_fim else b + .04,
-         0, .03, HP + .05, HP + .09, PRETO)
-    for u in (a + .08, b - .12):                             # roldanas
-        peca(u, u + .04, .045, .052, HP - .06, HP + .08, PRETO)
-    puxador = a + .06 if para_fim else b - .085
-    peca(puxador, puxador + .025, .045, .075, .90, 1.25, PRETO)
-    peca(puxador, puxador + .025, -.004, .008, .90, 1.25, PRETO)
+
+classe_arquitetura = Arquitetura              # uma extensão troca por uma subclasse (apto_api.py)
+
+
+def _arquitetura():
+    classe_arquitetura().desenhar()
 
 
 # ------------------------------------------------------------------ catálogo de móveis

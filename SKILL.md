@@ -36,6 +36,10 @@ próximas versões. O que muda de um imóvel para outro vai no `apartamento.py` 
 recurso ou houver um defeito na skill, explique à pessoa e só altere se ela pedir isso com clareza, avisando que a
 cópia dela passa a ser diferente da publicada.
 
+**Quando o `apartamento.py` não der conta, crie uma extensão no projeto** (`<projeto>/extensoes/`), seguindo
+`references/extensoes.md`: móvel novo, detalhe das plantas 2D ou do 3D, regra de compra. Depois de um `git pull`,
+rode `scripts/extensoes.py checar <projeto>` antes de usar um projeto que tem extensões.
+
 Responda no idioma da pessoa. Os caminhos abaixo são relativos à pasta desta skill; chame os scripts pelo
 caminho completo e grave tudo numa pasta do projeto da pessoa, nunca dentro da skill.
 

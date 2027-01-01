@@ -295,6 +295,10 @@ def moveis(dados, L, modulares=False):
         regras = (modulares and MODULARES.get(base)) or CATALOGO.get(base) or [M("Outros", "{nome} {maior}x{menor} m", "{nome}", aviso="item fora do catálogo")]
         if base == "Cama":
             regras = camas(min(m["w"], m["d"]), modulares)
+        import apto_api                                          # aqui para não criar ciclo de importação
+        da_extensao = apto_api.regras(base, m, modulares)
+        if da_extensao is not None:
+            regras = da_extensao
         for cat, grupo, item, qtd, busca, aviso in regras:
             medidas["nome"] = base
             L.add(cat, grupo, item.format(**medidas), qtd, "un", "planta: " + base, busca.format(**medidas), aviso)
@@ -404,6 +408,8 @@ def main(args):
         if preferencia.startswith("Modulares") and not modulares:
             modulares = True
             print("quiz: a pessoa prefere móveis modulares")
+    import apto_api
+    apto_api.carregar(pasta)
     lista = levantar(dados, modulares)
     with banco.abrir(pasta) as con:
         banco.gravar_lista(con, versao, lista)

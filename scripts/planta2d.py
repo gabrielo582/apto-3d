@@ -210,15 +210,18 @@ def main(saida, modo):
     saida = Path(saida).resolve()
     dados = json.loads((saida / "projeto.json").read_text(encoding="utf-8"))
     nome = dados["nome"]
+    import apto_api, banco
+    apto_api.carregar(banco.localizar(saida)[0])
+    Classe = apto_api.PLANTA2D or Desenho
     if modo == "mobiliada":
-        d = Desenho(dados, saida)
+        d = Classe(dados, saida)
         d.pisos(); d.moveis(); d.paredes(); d.janelas(); d.portas(); d.nomes_comodos(False); d.rotulos_moveis(False)
         d.salvar(saida / "planta_mobiliada", f"{nome} - planta mobiliada")
     elif modo == "medidas":
-        d = Desenho(dados, saida)
+        d = Classe(dados, saida)
         d.pisos(); d.paredes(); d.janelas(); d.portas(); d.nomes_comodos(True); d.cotas()
         d.salvar(saida / "planta_medidas_paredes", f"{nome} - medidas (m)")
-        d = Desenho(dados, saida)
+        d = Classe(dados, saida)
         d.pisos(); d.moveis(); d.paredes(); d.janelas(); d.portas(); d.rotulos_moveis(True); d.cotas()
         d.salvar(saida / "planta_medidas_moveis", f"{nome} - móveis e medidas (m)")
     else:

@@ -15,6 +15,13 @@ o que já existe) é preenchida com a pessoa, e só então o desenho começa.
 
 *Imagem de um apartamento de exemplo, não de um projeto real.*
 
+## Extensões: quando a sua planta pede algo a mais
+
+Móvel com forma própria, detalhe de porta ou parede, outra regra de compra: crie um arquivo em
+`<projeto>/extensoes/` herdando `Movel`, `Planta2D`, `Arquitetura` ou `Orcamento`. A skill não é editada, então o
+`git pull` continua funcionando. Depois de atualizar, rode `python scripts/extensoes.py checar <projeto>`.
+Guia: [references/extensoes.md](references/extensoes.md), com exemplos em `assets/extensoes/`.
+
 ## Rodar no Docker
 
 Sem instalar nada além do Docker. A imagem é montada na sua máquina e baixa CADCraft, SolidCraft e cloudflared dos

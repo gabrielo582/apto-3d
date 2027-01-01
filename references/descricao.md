@@ -77,6 +77,9 @@ Disponíveis: `box`, `arred` (cantos arredondados, raio menor que metade da meno
 Cores prontas: `PRETO GRAFITE INOX MADEIRA MAD_ESC MAD_CLARA CASTANHO BRANCO OFFWHITE LINHO MOSTARDA VERDE
 ESTOFADO`. As de madeira, tecido, piso e pedra recebem textura fotográfica nas fotos.
 
+Se o móvel se repete, ou se o que falta é um detalhe da planta 2D, do 3D ou do orçamento, crie uma extensão no
+projeto: `extensoes.md`.
+
 ## Câmeras
 
 Sem `foto()`, saem três vistas gerais e uma por cômodo. Para escolher, declare **todas** as que quiser:
