@@ -1,5 +1,7 @@
 """Modelo 3D (.sc) e fotos realistas (path tracing na placa de vídeo) no SolidCraft.
-Uso: python render.py <pasta_saida> [--rapido] [--tam 1200,900,96] [nome_da_foto ...]
+Uso: python render.py <pasta_saida> [--rapido] [--tam 1200,900,96] [--lote N] [--limite SEG] [--refazer] [nome ...]
+--lote N: no máximo N fotos por execução (rode de novo para continuar); as que já existem são puladas.
+--limite SEG: tempo máximo por foto antes de tentar de novo (padrão 900). --refazer: gera de novo mesmo as prontas.
 --rapido: sem texturas e sem placa de vídeo (snapshot simples), bom para conferir posições."""
 import json, math, platform, subprocess, sys, time
 from pathlib import Path
@@ -97,6 +99,34 @@ def camera(f):
             "yaw": math.atan2(-v[0], -v[1]), "pitch": math.asin(v[2] / d)}
 
 
+def opcao(args, nome, padrao):
+    """tira "--nome valor" da lista e devolve o valor (ou o padrão)"""
+    if nome not in args:
+        return padrao
+    i = args.index(nome)
+    valor = args[i + 1]
+    del args[i:i + 2]
+    return valor
+
+
+def render_uma(sc, f, pasta, limite):
+    """uma foto por path tracing; se passar do limite de tempo, levanta erro (quem chama tenta de novo)"""
+    t = time.time()
+    sc.um("render.settings.set", name="fotos", set={"camera": camera(f)})
+    job = sc.um("render.start", setup="fotos", replace=True)["job"]
+    while True:
+        r = sc.um("render.status", job=job)
+        if r.get("error"):
+            raise RuntimeError(r["error"])
+        try:
+            sc.um("render.export", job=job, path=str(pasta / "fotos" / f"{f['nome']}.png"), overwrite=True)
+            return time.time() - t
+        except RuntimeError as e:
+            if time.time() - t > limite:
+                raise RuntimeError(f"tempo esgotado ({limite}s): {e} {json.dumps(r)[:300]}")
+            time.sleep(3)
+
+
 def main():
     args = sys.argv[1:]
     rapido = "--rapido" in args
@@ -105,28 +135,40 @@ def main():
     forcar = "--forcar-gpu" in args
     if forcar:
         args.remove("--forcar-gpu")
+    refazer = "--refazer" in args
+    if refazer:
+        args.remove("--refazer")
     if not rapido and not forcar and "microsoft" in platform.release().lower():
         raise SystemExit("WSL: o render com a placa de vídeo já derrubou o WSL inteiro em teste. Use --rapido aqui, gere "
                          "as fotos no Windows ou, sabendo do risco para o que estiver rodando no WSL, --forcar-gpu.")
-    tam = "1200,900,96"
-    if "--tam" in args:
-        i = args.index("--tam")
-        tam = args[i + 1]
-        del args[i:i + 2]
+    tam = opcao(args, "--tam", "1200,900,96")
+    limite = int(opcao(args, "--limite", "900"))          # segundos por foto; passou disso, tenta de novo
+    restante = int(opcao(args, "--lote", "0")) or None    # fotos por execução; 0 = todas
     pasta, pedidas = Path(args[0]).resolve(), args[1:]
     largura, altura, amostras = map(int, tam.split(","))
     (pasta / "fotos").mkdir(exist_ok=True)
     modelos = {False: "projeto", True: "maquete"}
     todas = json.loads((pasta / "projeto.json").read_text(encoding="utf-8"))["fotos"]
+    falhas = []
     for cortada, nome in modelos.items():
         lista = [f for f in todas if f["maquete"] == cortada and (not pedidas or f["nome"] in pedidas)]
         if not lista and cortada:
+            continue
+        # as fotos que já existem ficam como estão: uma execução que parou continua de onde parou
+        pendentes = [f for f in lista if refazer or not (pasta / "fotos" / f"{f['nome']}.png").is_file()]
+        if len(pendentes) < len(lista):
+            print(f"já prontas, puladas: {len(lista) - len(pendentes)} ({nome})", flush=True)
+        if restante is not None:
+            pendentes = pendentes[:restante]
+            restante -= len(pendentes)
+        if not pendentes:
+            print(f"nada pendente em {nome}", flush=True)
             continue
         dados = json.loads((pasta / f"{nome}.json").read_text(encoding="utf-8"))
         montar_sc(pasta, nome)
         print("modelo", f"{nome}.sc", flush=True)
         if rapido:
-            for f in lista:
+            for f in pendentes:
                 subprocess.run([achar("solidcraft"), "snapshot", str(pasta / f"{nome}.sc"), "--out",
                                 str(pasta / "fotos" / f"{f['nome']}.png"), "--camera", json.dumps({k: v for k, v in camera(f).items() if k not in ("up", "roll")}),
                                 "--width", str(largura), "--height", str(altura), "--no-grid", "--no-axes"],
@@ -136,25 +178,24 @@ def main():
         sc = SolidCraft(pasta)
         sc.um("open", path=str(pasta / f"{nome}.sc"))
         aplicar_materiais(sc, dados, largura, altura, amostras)
-        for f in lista:
-            t = time.time()
-            sc.um("render.settings.set", name="fotos", set={"camera": camera(f)})
-            job = sc.um("render.start", setup="fotos", replace=True)["job"]
-            while True:
-                r = sc.um("render.status", job=job)
-                if r.get("error"):
-                    raise RuntimeError(r["error"])
+        for f in pendentes:
+            for tentativa in (1, 2):
                 try:
-                    sc.um("render.export", job=job, path=str(pasta / "fotos" / f"{f['nome']}.png"), overwrite=True)
+                    tempo = render_uma(sc, f, pasta, limite)
+                    print("ok", f["nome"], f"{tempo:.0f}s", flush=True)
                     break
                 except RuntimeError as e:
-                    if time.time() - t > 900:
-                        raise RuntimeError(f"{e} {json.dumps(r)[:500]}")
-                    time.sleep(3)
-            print("ok", f["nome"], f"{time.time() - t:.0f}s", flush=True)
+                    print(f"falhou {f['nome']} (tentativa {tentativa}): {str(e)[:200]}", flush=True)
+            else:
+                falhas.append(f["nome"])        # não derruba o lote: segue para a próxima foto
         if not cortada:
             sc.um("save", path=str(pasta / f"{nome}.sc"))       # .sc guardado já com as texturas
         sc.fechar()
+    feitas = sum(1 for f in todas if (pasta / "fotos" / f"{f['nome']}.png").is_file())
+    print(f"fotos prontas: {feitas} de {len(todas)}", flush=True)
+    if falhas:
+        print("não saíram (rode de novo para tentar só estas):", ", ".join(falhas), flush=True)
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

@@ -14,15 +14,15 @@ ESTOFADO, ALMOFADA, ROUPA, TAPETE = "#4a4d52", "#565a60", "#eeece6", "#b0a595"
 VIDRO, LUZ, ESPELHO, TELA, VITRO, GRANITO = "#a9cfdd", "#ffdf8a", "#b9d3de", "#2a3b48", "#141517", "#77767a"
 PAREDE, TOPO, RODAPE = "#dcd9d2", "#6b6a66", "#f4f3ef"
 PISOS = {"madeira": "#a87c52", "porcelanato": "#b4b0a8", "borracha": "#3c3e42"}
-ACABAMENTOS = {"tijolo": "#9d5541", "azul": "#2f4d68", "cinza": "#92908c", "azulejo": "#f0f1ee"}
+ACABAMENTOS = {"tijolo": "#9d5541", "azul": "#2f4d68", "cinza": "#92908c", "cimento": "#92908c", "azulejo": "#f0f1ee", "veludo": "#4d3b3f"}
 P = None
 
 
-def iniciar(nome="Apartamento", pe_direito=2.40, altura_porta=2.10):
+def iniciar(nome="Apartamento", pe_direito=2.40, altura_porta=2.10, cor_parede=PAREDE):
     """chame uma vez no começo da descrição"""
     global P
     random.seed(7)
-    P = {"nome": nome, "H": pe_direito, "HP": altura_porta, "paredes": [], "vaos": [], "comodos": [],
+    P = {"nome": nome, "H": pe_direito, "HP": altura_porta, "cor_parede": cor_parede, "paredes": [], "vaos": [], "comodos": [],
          "paineis": [], "portas": [], "janelas": [], "fotos": [], "corpos": [], "commands": [], "cores": {},
          "grupos": {}, "moveis": {}, "grupo": "Paredes", "n": 0, "tr": None,
          "corte": float(os.environ.get("CORTE", 99))}
@@ -160,6 +160,38 @@ def janela(x0, y0, x1, y1, peitoril=.95, verga=None, folhas=3):
     P["janelas"].append({"r": (x0, y0, x1, y1), "peitoril": peitoril, "verga": verga, "folhas": folhas})
 
 
+def guarda_corpo(x0, y0, x1, y1, alt=1.10, vao=.11, cor=GRAFITE):
+    """gradil metálico de varanda, em linha reta de (x0, y0) a (x1, y1): travessa na cintura,
+    travessa perto do piso e barras verticais igualmente espaçadas (no máximo `vao` entre eixos)"""
+    anterior, P["grupo"] = P["grupo"], "Guarda-corpo"
+    deitado = abs(x1 - x0) >= abs(y1 - y0)
+    a, b = sorted((x0, x1) if deitado else (y0, y1))
+    c = y0 if deitado else x0
+
+    def peca(u0, u1, t, za, zb):
+        if deitado:
+            box(u0, c - t, za, u1, c + t, zb, cor)
+        else:
+            box(c - t, u0, za, c + t, u1, zb, cor)
+
+    peca(a, b, .025, alt - .05, alt)                           # corrimão
+    peca(a, b, .015, .08, .11)                                 # travessa de baixo
+    for u in (a, b - .04):                                     # montantes das pontas, até o piso
+        peca(u, u + .04, .02, 0, alt - .05)
+    n = int((b - a) / vao) + 1
+    for k in range(1, n):
+        u = a + (b - a) * k / n
+        peca(u - .008, u + .008, .008, .11, alt - .05)
+    P["grupo"] = anterior
+
+
+def pendente(x, y, base=1.62, d=.20):
+    """luminária pendente centrada em (x, y), com a borda de baixo a `base` m do piso"""
+    with movel("Pendente", x - d / 2, y - d / 2, d, d, "S", rotulo=""):
+        cil((d / 2, d / 2, P["H"]), (d / 2, d / 2, base + .10), .008, PRETO)
+        disco(d / 2, d / 2, base, base + .10, d, PRETO)
+
+
 def foto(nome, olho, alvo, fov=1.3, maquete=False):
     """câmera em metros. maquete=True fotografa o modelo com as paredes cortadas"""
     P["fotos"].append({"nome": nome, "olho": olho, "alvo": alvo, "fov": fov, "maquete": maquete})
@@ -174,7 +206,8 @@ def _com_vaos(r, cor, altura):
     for y0, y1 in zip(ys, ys[1:]):
         for x0, x1 in zip(xs, xs[1:]):
             xm, ym = (x0 + x1) / 2, (y0 + y1) / 2
-            v = next((v for v in cortes if v[0] < xm < v[2] and v[1] < ym < v[3]), None)
+            # acabamento fino (5 mm) fica do lado de dentro da parede, fora do vão: a folga de 2 cm pega esse caso
+            v = next((v for v in cortes if v[0] - .02 < xm < v[2] + .02 and v[1] - .02 < ym < v[3] + .02), None)
             for z0, z1 in ((0, altura),) if v is None else ((0, min(v[4], altura)), (v[5], altura)):
                 if z1 - z0 < .01:
                     continue
@@ -192,7 +225,7 @@ def _arquitetura():
     H, HP = P["H"], P["HP"]
     P["grupo"] = "Paredes"
     for r in P["paredes"]:
-        _com_vaos(r, PAREDE, H)
+        _com_vaos(r, P["cor_parede"], H)
     for r, cor, z1 in P["paineis"]:
         _com_vaos(r, cor, H if z1 is None else z1)
     P["grupo"] = "Pisos"
@@ -327,8 +360,8 @@ def guarda_roupa(x, y, frente="S", larg=1.60, prof=.60, alt=None, cor=MADEIRA, r
     armario(x, y, frente, larg, prof, alt, cor, rotulo, "Guarda-roupa")
 
 
-def armario_aereo(x, y, frente="S", larg=1.20, prof=.35, z0=1.50, cor=MAD_CLARA):
-    with movel("Armario aereo", x, y, larg, prof, frente, ""):
+def armario_aereo(x, y, frente="S", larg=1.20, prof=.35, z0=1.50, cor=MAD_CLARA, nome="Armario aereo"):
+    with movel(nome, x, y, larg, prof, frente, ""):
         box(0, .018, z0, larg, prof, P["H"], OFFWHITE)
         _portas_de_frente(larg, z0 + .005, P["H"] - .005, cor, z0 + .05)
 
@@ -357,6 +390,15 @@ def tv(x, y, frente="S", larg=.98, z=.85):
         box(0, .004, z, larg, .05, z + alt, PRETO)
         box(.008, 0, z + .008, larg - .008, .004, z + alt - .008, TELA)
         box(larg / 2 - .1, .05, z + .15, larg / 2 + .1, .08, z + .35, ACO)
+
+
+def suporte_tv(x, y):
+    """braço articulado: placa na parede à direita (+x) e braço até as costas da TV (ocupa 0,75 x 0,32)"""
+    with movel("Suporte de TV", x, y, .746, .32, "S", ""):
+        box(.72, .17, 1.00, .746, .32, 1.28, ACO)                  # placa na parede
+        cil((.73, .24, 1.14), (.48, 0, 1.14), .045, PRETO)         # primeiro braço
+        cil((.48, 0, 1.14), (0, .01, 1.14), .045, PRETO)           # segundo braço, até a TV
+        disco(.48, 0, 1.10, 1.18, .07, ACO)                        # articulação
 
 
 def tapete(x, y, larg=1.60, prof=1.20):
@@ -496,10 +538,10 @@ def box_chuveiro(x, y, frente="S", larg=.90, prof=.80):
 
 def lavadora(x, y, frente="S"):
     with movel("Lavadora", x, y, .60, .65, frente, "LAVADORA"):
-        arred(0, .02, 0, .60, .65, .85, OFFWHITE, .02)
+        arred(0, .02, 0, .60, .65, .90, OFFWHITE, .02)
         cil((.30, .02, .42), (.30, .005, .42), .40, ACO)
         cil((.30, .005, .42), (.30, 0, .42), .30, "#6f8797")
-        box(.04, .01, .72, .56, .02, .82, GRAFITE)
+        box(.04, .01, .77, .56, .02, .87, GRAFITE)
 
 
 def tanque(x, y, frente="S", larg=.50, prof=.45):
@@ -509,6 +551,55 @@ def tanque(x, y, frente="S", larg=.50, prof=.45):
         box(.05, .05, .86, larg - .05, prof - .09, .862, "#b7cad2")
         disco(larg / 2, prof - .04, .86, 1.05, .03, PRETO)
         cil((larg / 2, prof - .04, 1.04), (larg / 2, prof - .17, 1.04), .025, PRETO)
+
+
+def calistenia(x, y):
+    """torre com barra fixa, escada de parede e paralelas de mergulho (ocupa 0,50 x 1,10, 2,15 de altura)"""
+    with movel("Torre de calistenia", x, y, .50, 1.10, "S", "CALISTENIA"):
+        for py in (.05, 1.05):
+            box(0, py - .025, 0, .05, py + .025, 2.15, PRETO)                # coluna
+            box(0, py - .03, 0, .50, py + .03, .04, PRETO)                   # pé
+            cil((.05, py, 2.10), (.50, py, 2.10), .045, PRETO)               # braço da barra fixa
+            cil((.05, py, 1.80), (.44, py, 2.10), .030, PRETO)               # mão francesa
+        cil((.50, 0, 2.10), (.50, 1.10, 2.10), .035, INOX)                   # barra fixa
+        for py in (.22, .88):                                                # paralelas
+            cil((.03, py, 1.15), (.47, py, 1.15), .042, PRETO)
+            cil((.23, py, 1.15), (.47, py, 1.15), .048, MAD_ESC)             # pegada
+            cil((.03, py, .85), (.30, py, 1.14), .028, PRETO)
+        for z in (.45, 1.15, 1.55, 2.00):
+            cil((.025, .05, z), (.025, 1.05, z), .035, PRETO)
+
+
+def barras_apoio(x, y):
+    """par de barras baixas para flexão (ocupa 0,32 x 0,44)"""
+    with movel("Barras de apoio", x, y, .32, .44, "S", "APOIOS"):
+        for py in (.07, .37):
+            cil((0, py, .14), (.32, py, .14), .032, INOX)
+            for px in (.03, .29):
+                cil((px, py, .005), (px, py, .14), .028, PRETO)
+                cil((px, py - .07, .02), (px, py + .07, .02), .028, PRETO)
+
+
+def remo(x, y):
+    """remo ergométrico: trilho, assento, pedaleiras, volante, monitor e puxador (ocupa 2,00 x 0,48)"""
+    with movel("Remo", x, y, 2.00, .48, "S", "REMO"):
+        c = .24                                                              # eixo do aparelho
+        for px in (.02, 1.92):
+            cil((px, c - .24, .04), (px, c + .24, .04), .06, PRETO)          # pés
+        box(.02, c - .045, .28, 1.49, c + .045, .34, INOX)                   # trilho
+        box(0, c - .04, .04, .06, c + .04, .28, PRETO)
+        box(.59, c - .14, .37, .87, c + .14, .45, PRETO)                     # assento
+        box(.64, c - .09, .34, .82, c + .09, .37, ACO)
+        box(1.44, c - .06, .04, 1.56, c + .06, .55, PRETO)
+        for lado in (-1, 1):                                                 # pedaleiras
+            box(1.32, c + lado * .08 - .065, .22, 1.46, c + lado * .08 + .065, .42, ACO)
+        cil((1.72, c - .10, .40), (1.72, c + .10, .40), .54, PRETO)          # volante
+        cil((1.72, c - .112, .40), (1.72, c + .112, .40), .22, ACO)
+        cil((1.56, c, .20), (1.92, c, .08), .05, PRETO)
+        cil((1.59, c, .62), (1.36, c, .88), .035, PRETO)                     # haste do monitor
+        box(1.31, c - .09, .86, 1.35, c + .09, 1.02, GRAFITE)                # monitor
+        cil((1.34, c - .22, .60), (1.34, c + .22, .60), .030, PRETO)         # puxador
+        cil((1.34, c, .60), (1.59, c, .52), .008, PRETO)                     # corrente
 
 
 def planta_vaso(x, y):

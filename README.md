@@ -65,6 +65,8 @@ python planta-apartamento/skills/planta-apartamento/iniciar.py <projeto>/saida
 
 A página tem as abas **Fotos**, **3D**, **Orçamento** e **Anexos**.
 
+O orçamento pode ser feito com móveis planejados ou, para gastar menos, com móveis prontos (`--modulares`).
+
 ## Limites
 
 - Desenha um pavimento de cada vez, com cômodos retangulares (um cômodo em L é feito de dois retângulos).

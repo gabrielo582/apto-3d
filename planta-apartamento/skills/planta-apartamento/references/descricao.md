@@ -16,7 +16,9 @@ sudoeste do imóvel. Todo retângulo é `(x0, y0, x1, y1)` com `x0 < x1` e `y0 <
 | `comodo(nome, x0,y0,x1,y1, piso=)` | retângulo **interno**, de face a face: daqui saem área e cotas. `piso`: `madeira`, `porcelanato`, `borracha`. Cômodo em L = dois `comodo` |
 | `porta(x0,y0,x1,y1, tipo=, abre=, dobradica=, cor=)` | o retângulo é o vão dentro da parede. `tipo`: `abrir`, `correr`, `vidro`, `sanfona`, `vao`. `abre`: N, S, L, O. `dobradica`: `inicio` (menor x/y) ou `fim` |
 | `janela(x0,y0,x1,y1, peitoril=0.95, verga=None, folhas=3)` | também dentro da parede |
-| `painel(x0,y0,x1,y1, acabamento)` | lâmina de 5 mm na face da parede: `tijolo`, `azul`, `cinza`, `azulejo` ou uma cor `#rrggbb` |
+| `painel(x0,y0,x1,y1, acabamento)` | lâmina de 5 mm na face da parede: `tijolo`, `azul`, `cimento` (queimado; o mesmo que `cinza`), `azulejo` ou uma cor `#rrggbb` |
+| `guarda_corpo(x0,y0,x1,y1, alt=1.10)` | gradil metálico de varanda em linha reta: corrimão, travessa de baixo e barras verticais |
+| `iniciar(..., cor_parede="#f4efe2")` | cor da pintura de todas as paredes sem revestimento (o exemplo é branco casca de ovo) |
 
 ## Móveis
 
@@ -32,7 +34,7 @@ Assinatura geral: `movel_x(x, y, frente="S", larg=, prof=)`.
 | `cama` | 1,40 x 1,90 (solteiro 0,90; queen 1,58 x 2,00) |
 | `criado_mudo` | 0,40 x 0,40 |
 | `guarda_roupa`, `armario` (até o teto) | 1,60 x 0,60; `alt=`, `cor=` |
-| `armario_aereo` | 1,20 x 0,35; `z0=1.50`; não aparece na planta |
+| `armario_aereo` | 1,20 x 0,35; `z0=1.50`, `nome=`; não aparece na planta |
 | `sofa` | 1,60 x 0,85 |
 | `tv` (na parede) | 0,98; `z=0.85` |
 | `tapete(x, y, larg, prof)` | 1,60 x 1,20 |
@@ -49,6 +51,9 @@ Assinatura geral: `movel_x(x, y, frente="S", larg=, prof=)`.
 | `lavadora` | 0,60 x 0,65 |
 | `tanque` | 0,50 x 0,45 |
 | `planta_vaso(x, y)` | 0,32 |
+| `suporte_tv(x, y)` | braço articulado, para a TV presa em parede lateral |
+| `pendente(x, y, base=1.62)` | luminária pendente; entra na lista de compras |
+| `calistenia(x, y)`, `barras_apoio(x, y)`, `remo(x, y)` | torre com escada e barras, par de barras de flexão, remo ergométrico |
 | `bloco(nome, x, y, larg, prof, alt, frente=, cor=, z0=)` | qualquer outra coisa |
 
 `rotulo="..."` muda o texto na planta; `rotulo=""` esconde.

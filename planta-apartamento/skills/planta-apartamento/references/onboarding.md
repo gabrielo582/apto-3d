@@ -40,7 +40,7 @@ e lado). Cômodo em L vira dois registros. Se ela não souber, registre `null` e
   planta: um item que não está na planta só entra se ela pedir.
 
 **e) Preferências.** Estilo (cores, madeira, industrial, claro ou escuro), orçamento máximo se ela tiver um,
-prazo, e se quer o link público para ver de fora de casa (com o orçamento visível ou não).
+se prefere móveis prontos (modulares) ou planejados, prazo, e se quer o link público para ver de fora de casa (com o orçamento visível ou não).
 
 ## 3. Conferir a ficha
 

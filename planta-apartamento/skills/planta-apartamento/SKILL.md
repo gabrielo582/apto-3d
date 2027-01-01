@@ -74,6 +74,10 @@ python scripts/montar.py <projeto>/apartamento.py <projeto>/saida 3
 
 No WSL o render com a placa de vídeo é recusado (já derrubou o WSL em teste): gere as fotos no Windows.
 
+Render longo, em partes: `--lote 3` gera no máximo 3 fotos por execução, e a execução seguinte pula as que já
+existem (`--refazer` gera de novo). `--limite 900` é o tempo máximo por foto antes de tentar de novo; se uma foto
+falhar duas vezes, as outras continuam e o comando lista quais faltam para rodar de novo.
+
 `--rapido` faz imagens sem textura em segundos: use para conferir posições e câmeras. A versão final usa a
 placa de vídeo (de 15 s a 1 min por foto em 900x675; `--tam 1200,900,96` para entregar).
 
@@ -144,6 +148,11 @@ python scripts/levantamento.py <projeto>/saida/projeto.json <projeto>/orcamento.
 
 `levantamento.py` calcula áreas e perdas, conta portas e móveis e estima pontos elétricos e hidráulicos. Cada
 item traz `origem` (de onde saiu a quantidade), `busca` (o que pesquisar) e, quando é suposição, `confirmar`.
+
+Se a pessoa quer gastar menos ou prefere móveis prontos, acrescente `--modulares`: sai o marceneiro e entram
+módulos de loja (confira a largura real de cada um contra a planta). Item pedido pela pessoa que não está no
+desenho entra no `orcamento.json` com `"manual": true`, e é mantido ao rodar de novo.
+
 Rodar de novo preserva os preços já gravados.
 
 **Mostre o resumo da lista e pergunte antes de cotar**: o que a construtora já entrega (piso, louças,

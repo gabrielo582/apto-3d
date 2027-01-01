@@ -1,9 +1,13 @@
 // Onde a pessoa pode ficar: caixas 2D (no chão: x e z) dos obstáculos e do piso.
-export const RAIO = 0.17;                 // meio corpo, em metros
+// meio corpo por altura, em metros: pernas com 26 cm de largura, quadril com 30, tronco com 34
+const FAIXAS = [{ ate: 0.5, raio: 0.13 }, { ate: 1.0, raio: 0.15 }, { ate: Infinity, raio: 0.17 }];
+export const RAIO = 0.17;                 // o maior: usado na grade e nas buscas
+// um obstáculo vale pela faixa mais larga que ele alcança (quem não informa altura conta como parede)
+const raioDe = b => FAIXAS.find(f => (b.y1 ?? Infinity) <= f.ate).raio;
 const CELULA = 0.5;
 
 export class Terreno {
-  constructor(obstaculos, pisos) {       // cada item: {x0, z0, x1, z1}
+  constructor(obstaculos, pisos) {       // cada item: {x0, z0, x1, z1} e, nos obstáculos, y1 (topo)
     this.pisos = pisos;
     this.grade = new Map();
     for (const b of obstaculos)
@@ -25,8 +29,8 @@ export class Terreno {
     for (const b of this.grade.get(Math.floor(x / CELULA) + ',' + Math.floor(z / CELULA)) || []) {
       const dx = x - Math.max(b.x0, Math.min(x, b.x1));
       const dz = z - Math.max(b.z0, Math.min(z, b.z1));
-      const d = Math.hypot(dx, dz);
-      if (d < RAIO - 1e-6) soma += RAIO - d;
+      const d = Math.hypot(dx, dz), r = raioDe(b);
+      if (d < r - 1e-6) soma += r - d;
     }
     return soma;
   }
@@ -37,7 +41,7 @@ export class Terreno {
 
   // anda de (x, z) por (dx, dz), deslizando ao longo do que encontrar; devolve a posição final
   andar(x, z, dx, dz) {
-    const n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / (RAIO / 2)));
+    const n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.07));
     const pode = (nx, nz) => {
       if (!this.temPiso(nx, nz)) return false;
       const depois = this.aperto(nx, nz);

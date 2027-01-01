@@ -1,6 +1,9 @@
 """Levanta, a partir da planta, a lista do que comprar e contratar (grava o orcamento.json, ainda sem preços).
 
-  python levantamento.py <projeto>/saida/projeto.json <projeto>/orcamento.json
+  python levantamento.py <projeto>/saida/projeto.json <projeto>/orcamento.json [--modulares]
+
+--modulares: móveis prontos no lugar dos planejados (sem marceneiro e sem bancada de marmoraria).
+Itens acrescentados à mão no orcamento.json com "manual": true são mantidos ao rodar de novo.
 
 Só entra o que está no projeto: móveis e eletrodomésticos desenhados, e os materiais, pontos elétricos, pontos
 hidráulicos e serviços que saem das medidas dos cômodos. Cada item diz de onde veio ("origem"), leva o texto de
@@ -118,7 +121,7 @@ def obra(dados, L):
     L.add("materiais", "Pisos e paredes", "Piso de borracha para academia", arred(soma("borracha") * PERDA), "m²",
           onde("borracha") + " + 10%", "piso de borracha academia placa m²")
 
-    pintura = azulejo = tijolo = rodape = teto = 0.0
+    pintura = azulejo = tijolo = rodape = teto = cimento = azul = 0.0
     for c in comodos:
         x0, y0, x1, y1 = c["r"]
         _, area, rod = faces(dados, c)
@@ -126,7 +129,11 @@ def obra(dados, L):
         tj = revestido(dados, c, "#9d5541")
         azulejo += az
         tijolo += tj
-        pintura += max(area - az - tj, 0)
+        ci = revestido(dados, c, "#92908c")
+        az_ = revestido(dados, c, "#2f4d68")
+        cimento += ci
+        azul += az_
+        pintura += max(area - az - tj - ci - az_, 0)
         teto += (x1 - x0) * (y1 - y0)
         if az < area * .5:
             rodape += rod
@@ -158,7 +165,16 @@ def obra(dados, L):
           "1 demão antes da massa/tinta", "selador acrílico 18 litros")
     L.add("materiais", "Pintura", "Kit de pintura (rolo, pincel, lona, fita)", 1, "kit", "serviço de pintura",
           "kit pintura rolo bandeja pincel fita")
-    return {"porcelanato": porc, "vinilico": soma("madeira"), "borracha": soma("borracha"), "azulejo": azulejo,
+    L.add("materiais", "Pintura", "Efeito cimento queimado (balde 5 kg)", math.ceil(cimento * 1.0 / 5), "balde",
+          f"{cimento:.1f} m² de parede em cimento queimado, cerca de 1 kg/m²", "efeito cimento queimado parede 5kg",
+          "conferir o rendimento na embalagem")
+    L.add("materiais", "Pintura", "Tinta azul para parede (3,6 L)", math.ceil(azul * 2 / 10 / 3.6), "galão",
+          f"{azul:.1f} m² de parede azul, 2 demãos", "tinta acrílica fosca azul petróleo 3,6L")
+    veludo = sum(max(r[2] - r[0], r[3] - r[1]) * (dados["H"] if z1 is None else z1)
+                 for r, c, z1 in dados.get("paineis", []) if c == "#4d3b3f")
+    L.add("materiais", "Pisos e paredes", "Painel estofado de veludo (cabeceira modular)", arred(veludo), "m²",
+          "encosto de veludo desenhado na planta", "cabeceira modular placa estofada veludo")
+    return {"cimento": cimento, "azul": azul, "porcelanato": porc, "vinilico": soma("madeira"), "borracha": soma("borracha"), "azulejo": azulejo,
             "tijolo": tijolo, "pintura": pintura, "teto": teto, "molhado": molhado}
 
 
@@ -228,6 +244,24 @@ CATALOGO = {
     "Remo": [M("Academia", "Remo ergométrico", "remo ergométrico")],
 }
 
+# com --modulares: o que muda em relação ao catálogo acima
+MODULARES = {
+    "Cama": [M("Quarto", "Cama box de casal com colchão 138x188", "cama box casal com colchão 138x188"),
+             M("Quarto", "Travesseiro", "travesseiro", 2), M("Quarto", "Jogo de cama casal", "jogo de cama casal", 1)],
+    "Guarda-roupa": [M("Quarto", "Guarda-roupa modular de casal, 3 portas ({maior} m)", "guarda roupa casal 3 portas {maior}")],
+    "Armario": [M("Sala", "Armário modular raso ({maior} x {menor} m)", "sapateira armário estreito porta",
+                  aviso="pronto com essa profundidade é raro: somar módulos e conferir a medida")],
+    "Armario aereo": [M("Cozinha", "Armário aéreo de cozinha modulado ({maior} m)", "armário aéreo cozinha {maior}")],
+    "Armario sobre a geladeira": [M("Cozinha", "Módulo aéreo sobre a geladeira", "armário aéreo geladeira 70cm")],
+    "Balcao": [M("Sala", "Balcão modular ({maior}x{menor} m)", "balcão bancada industrial {maior}")],
+    "Bancada": [M("Cozinha", "Balcão de cozinha modulado ({maior} m)", "balcão de cozinha pia {maior}"),
+                MT("Hidráulica", "Pia com cuba inox ({maior} m)", "pia de cozinha {maior} cuba inox"),
+                MT("Hidráulica", "Torneira de cozinha preta", "torneira cozinha preta bica alta"),
+                E("Cozinha", "Cooktop 4 bocas", "cooktop 4 bocas")],
+}
+SEM_COMPRA = ("Soleira da varanda",)          # já faz parte do prédio
+
+
 # pontos por móvel: (tomadas, circuito dedicado, água, esgoto)
 PONTOS = {"Cama": (2, 0, 0, 0), "TV": (2, 0, 0, 0), "Geladeira": (1, 0, 0, 0), "Bancada": (3, 1, 1, 1),
           "Depurador": (1, 0, 0, 0), "Vaso sanitario": (0, 0, 1, 1), "Lavatorio": (1, 0, 1, 1), "Box": (0, 1, 1, 1),
@@ -238,14 +272,16 @@ def base_de(nome):
     return re.sub(r" \d+$", "", nome)
 
 
-def moveis(dados, L):
+def moveis(dados, L, modulares=False):
     pontos = [0, 0, 0, 0]
     onde = {}
     for nome, m in dados["moveis"].items():
         base = base_de(nome)
         maior, menor = max(m["w"], m["d"]), min(m["w"], m["d"])
         medidas = {"maior": f"{maior:.2f}", "menor": f"{menor:.2f}", "w": f"{m['w']:.2f}", "d": f"{m['d']:.2f}"}
-        regras = CATALOGO.get(base) or [M("Outros", "{nome} {maior}x{menor} m", "{nome}", aviso="item fora do catálogo")]
+        if base in SEM_COMPRA:
+            continue
+        regras = (modulares and MODULARES.get(base)) or CATALOGO.get(base) or [M("Outros", "{nome} {maior}x{menor} m", "{nome}", aviso="item fora do catálogo")]
         for cat, grupo, item, qtd, busca, aviso in regras:
             medidas["nome"] = base
             L.add(cat, grupo, item.format(**medidas), qtd, "un", "planta: " + base, busca.format(**medidas), aviso)
@@ -288,7 +324,7 @@ def instalacoes(dados, L, pontos, onde):
             "dedicados": dedicados}
 
 
-def servicos(L, q, p, onde):
+def servicos(L, q, p, onde, modulares=False):
     def s(grupo, nome, qtd, un, origem, aviso=""):
         L.add("servicos", grupo, nome, qtd, un, origem, confirmar=aviso)
     s("Construção", "Assentamento de porcelanato e revestimento (mão de obra)", arred(q["porcelanato"] + q["azulejo"]), "m²",
@@ -302,9 +338,14 @@ def servicos(L, q, p, onde):
       "pontos estimados", "projeto elétrico com profissional habilitado")
     s("Elétrica", "Eletricista: circuito dedicado (chuveiro, cooktop)", p["dedicados"], "circuito", "chuveiro e cooktop")
     s("Hidráulica", "Encanador: instalação de louças, metais e pontos", p["agua"], "ponto", "pontos de água da planta")
-    s("Marcenaria", "Marceneiro: medição, fabricação e montagem dos planejados", 1, "serviço",
-      "guarda-roupa, armários e balcão")
-    s("Marmoraria", "Marmoraria: bancada e soleiras (medir e instalar)", 1 if onde.get("Bancada") else 0, "serviço", "cozinha")
+    s("Pintura", "Pintor: efeito cimento queimado", arred(q["cimento"]), "m²", "paredes em cimento queimado")
+    if modulares:
+        s("Marmoraria", "Marmoraria: soleiras (medir e instalar)", 1, "serviço", "vãos de porta")
+    else:
+        s("Marcenaria", "Marceneiro: medição, fabricação e montagem dos planejados", 1, "serviço",
+          "guarda-roupa, armários e balcão")
+        s("Marmoraria", "Marmoraria: bancada e soleiras (medir e instalar)", 1 if onde.get("Bancada") else 0,
+          "serviço", "cozinha")
     s("Vidraçaria", "Vidraceiro: box, porta de vidro e espelho", 1, "serviço", "box, portas de vidro, espelho")
     s("Montagem", "Montador de móveis", 1, "serviço", "móveis comprados desmontados")
     s("Gerais", "Frete e entulho", 1, "serviço", "entregas e retirada de sobras")
@@ -325,17 +366,19 @@ def portas(dados, L):
                   "planta: porta de vidro", "porta de vidro temperado correr", "sob medida: orçamento na vidraçaria")
 
 
-def levantar(dados):
+def levantar(dados, modulares=False):
     L = Lista()
     q = obra(dados, L)
-    pontos, onde = moveis(dados, L)
+    pontos, onde = moveis(dados, L, modulares)
     portas(dados, L)
     p = instalacoes(dados, L, pontos, onde)
-    servicos(L, q, p, onde)
+    servicos(L, q, p, onde, modulares)
     return {"projeto": dados.get("nome", "Projeto"), "itens": list(L.itens.values())}
 
 
 def main(args):
+    modulares = "--modulares" in args
+    args = [a for a in args if a != "--modulares"]
     if len(args) != 2:
         raise SystemExit(__doc__)
     dados = json.loads(Path(args[0]).read_text(encoding="utf-8"))
@@ -345,12 +388,15 @@ def main(args):
         precos = {(i["categoria"], i["nome"]): i for i in antigo.get("itens", [])}
     else:
         precos = {}
-    lista = levantar(dados)
+    lista = levantar(dados, modulares)
     for it in lista["itens"]:                                  # refazer o levantamento não perde os preços já colhidos
         velho = precos.get((it["categoria"], it["nome"]), {})
         for k in ("cotacoes", "estimativa", "obs"):
             if velho.get(k):
                 it[k] = velho[k]
+    nomes = {(i["categoria"], i["nome"]) for i in lista["itens"]}
+    if destino.exists():
+        lista["itens"] += [i for i in antigo.get("itens", []) if i.get("manual") and (i["categoria"], i["nome"]) not in nomes]
     destino.parent.mkdir(parents=True, exist_ok=True)
     destino.write_text(json.dumps(lista, ensure_ascii=False, indent=1), encoding="utf-8")
     for cat in ("materiais", "eletrodomesticos", "moveis", "servicos"):

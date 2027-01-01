@@ -168,7 +168,7 @@ function montar(gltf, tabela, comodos) {
   const caixa = new THREE.Box3(), paredes = new THREE.Box3();
   const obstaculos = [], pisos = [];
   for (const p of pecas) {
-    const b = p.caixa, chao = { x0: b.min.x, z0: b.min.z, x1: b.max.x, z1: b.max.z };
+    const b = p.caixa, chao = { x0: b.min.x, z0: b.min.z, x1: b.max.x, z1: b.max.z, y1: b.max.y };
     caixa.union(b);
     if (/^Paredes/i.test(p.grupo)) paredes.union(b);
     if (p.porta) { portas.get(p.porta).caixa.union(b); continue; }
