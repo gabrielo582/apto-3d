@@ -280,6 +280,28 @@ def pecas_da_pagina(pagina):
     return achado[1] if achado else "{}"
 
 
+def sem_rotina(pagina):
+    """para quem vê de fora: só os totais de energia. A rotina da casa (moradores, horas fora, quando cada aparelho
+    fica ligado) diz quando não há ninguém em casa e não é publicada."""
+    def resumo(achado):
+        d = json.loads(achado[1])
+        grupos = {}
+        for x in d["itens"]:
+            grupos[x["grupo"]] = grupos.get(x["grupo"], 0) + x["kwh_mes"]
+        total, preco = sum(grupos.values()), d["tarifa"]["kwh"]
+        def reais(v):
+            return "R$ " + f"{v:,.2f}".translate(str.maketrans(",.", ".,"))
+        def kwh(v):
+            return f"{v:.1f} kWh".replace(".", ",")
+        cartoes = [("Consumo estimado", kwh(total) + "/mês", ""), ("Conta estimada", reais(total * preco), "por mês, bandeira verde")]
+        cartoes += [(g, reais(v * preco), kwh(v)) for g, v in grupos.items()]
+        return ('<div class="totais-energia">' + "".join(f"<div>{e(a)}<b>{e(b)}</b>{e(c)}</div>" for a, b, c in cartoes)
+                + '</div><p class="nota">Estimativa com tarifa de ' + reais(preco) + " por kWh.</p>")
+
+    return re.sub(r'<div id="energia"></div><script type="application/json" id="energia-dados">(.*?)</script>',
+                  resumo, pagina, flags=re.S)
+
+
 def planos_da_pagina(pagina):
     """os pontos de instalação que a página leva (aba Ambientes), para a visita 3D"""
     achado = re.search(r'<script type="application/json" id="planos-dados">(.*?)</script>', pagina, re.S)

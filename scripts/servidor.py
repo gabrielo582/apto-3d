@@ -396,6 +396,8 @@ class Pedido(BaseHTTPRequestHandler):
             tem_3d = bool(self.inicial) or not self.publico
             arq = self.galeria / "galeria.html"
             pagina = arq.read_bytes()
+            if self.publico:                            # quem vê de fora não recebe a rotina da casa
+                pagina = paginas.sem_rotina(pagina.decode("utf-8")).encode("utf-8")
             if b'data-3d="nao"' in pagina:              # página padrão: a aba 3D já existe
                 if tem_3d:
                     pagina = pagina.replace(b'data-3d="nao"', b'data-3d="sim"', 1)

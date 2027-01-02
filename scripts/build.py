@@ -81,6 +81,7 @@ def main(args):
                  com_preferencias=com_preferencias)
     pagina = (destino / "galeria.html").read_text(encoding="utf-8")
     (destino / "galeria.html").unlink()
+    pagina = galeria.sem_rotina(pagina)
     if (saida / "projeto.sc").is_file():
         visita(saida, destino)
         (destino / "visao-3d" / "orcamento").write_text(galeria.pecas_da_pagina(pagina), encoding="utf-8")
