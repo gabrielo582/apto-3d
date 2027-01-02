@@ -25,6 +25,10 @@ CATEGORIAS = {
     "materiais": "Materiais de reforma",
     "eletrodomesticos": "Eletrodomésticos e derivados",
     "moveis": "Móveis",
+    "marcenaria": "Marcenaria planejada",
+    "iluminacao": "Iluminação",
+    "decoracao": "Decoração",
+    "enxoval": "Enxoval",
 }
 DATA = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 

@@ -174,8 +174,21 @@ def obra(dados, L):
 
 
 # base do nome do móvel -> [(categoria, grupo, item, quantidade, busca, aviso)]
+# pelo começo do nome, o que tem categoria própria (a mesma regra da migration que move os itens antigos)
+POR_NOME = (("iluminacao", ("Plafon", "Pendente", "Abajur")), ("decoracao", ("Tapete", "Vaso com planta")),
+            ("enxoval", ("Travesseiro", "Jogo de cama")))
+
+
+def categoria_de(nome, cat):
+    if cat not in ("moveis", "materiais"):
+        return cat
+    if "planejado" in nome.lower():
+        return "marcenaria"
+    return next((c for c, inicios in POR_NOME if nome.startswith(inicios)), cat)
+
+
 def M(grupo, nome, busca, qtd=1, aviso="", cat="moveis"):
-    return (cat, grupo, nome, qtd, busca, aviso)
+    return (categoria_de(nome, cat), grupo, nome, qtd, busca, aviso)
 
 
 def E(grupo, nome, busca, qtd=1, aviso=""):
@@ -327,7 +340,7 @@ def instalacoes(dados, L, pontos, onde):
             ("Disjuntor (circuito comum ou dedicado)", 3 + dedicados, "un", "disjuntor din monopolar"),
             ("Disjuntor DR", 1, "un", "disjuntor DR 30mA"),
             ("Eletroduto corrugado (rolo 50 m)", 1, "rolo", "eletroduto corrugado 25mm 50m")):
-        L.add("materiais", "Elétrica", nome, q, un, orig, busca, aviso)
+        L.add(categoria_de(nome, "materiais"), "Elétrica", nome, q, un, orig, busca, aviso)
     aviso_h = "estimativa: o encanador confirma o trajeto e o que o prédio já entrega"
     for nome, q, un, busca in (
             ("Tubo PVC soldável 25 mm (barra 6 m)", math.ceil(agua * 3 / 6), "barra", "tubo pvc soldável 25mm 6m"),
@@ -417,7 +430,7 @@ def main(args):
             import pecas                                        # aqui para não criar ciclo de importação
             pecas.sincronizar(con, versao, dados)
         fora = con.execute("SELECT COUNT(*) FROM item WHERE versao = ? AND fora_da_planta = 1", (versao,)).fetchone()[0]
-    for cat in ("materiais", "eletrodomesticos", "moveis", "servicos"):
+    for cat in dict.fromkeys(i["categoria"] for i in lista["itens"]):
         print(f"{cat}: {sum(i['categoria'] == cat for i in lista['itens'])} itens")
     if fora:
         print(f"{fora} item(ns) saíram da planta e foram mantidos, fora do total, por terem dados seus")

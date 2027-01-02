@@ -20,7 +20,9 @@ import migracao
 NOME = "dados.db"
 VERSAO = re.compile(r"v\d+")
 CATEGORIAS = (("servicos", "Serviços (sessões)"), ("materiais", "Materiais de reforma"),   # as que o levantamento usa
-              ("eletrodomesticos", "Eletrodomésticos e derivados"), ("moveis", "Móveis"))
+              ("eletrodomesticos", "Eletrodomésticos e derivados"), ("moveis", "Móveis"),
+              ("marcenaria", "Marcenaria planejada"), ("iluminacao", "Iluminação"),           # estas a IA preenche
+              ("decoracao", "Decoração"), ("enxoval", "Enxoval"))
 LISTAS = ("o_que_construtora_entrega", "moveis_que_ja_tem", "moveis_desejados", "eletrodomesticos_desejados")
 
 MIGRACOES = migracao.PROJETO
@@ -153,6 +155,27 @@ def nova_categoria(con, nome, tipo="produto"):
     con.execute("INSERT INTO categoria (chave, nome, ordem, tipo) VALUES (?, ?, (SELECT COALESCE(MAX(ordem), 0) + 1 FROM categoria), ?)",
                 (chave, nome, tipo))
     return chave
+
+
+TECNICOS = {"potencia_w": (0, 20000), "fluxo_lm": (0, 100000), "temperatura_k": (1000, 10000), "tensao_v": (100, 240),
+            "corrente_a": (1, 63), "consumo_kwh_mes": (0, 5000)}
+
+
+def dados_tecnicos(con, produto, dados):
+    """grava só os campos presentes em `dados`; vazio apaga"""
+    novos = {}
+    for chave, (minimo, maximo) in TECNICOS.items():
+        if chave not in dados:
+            continue
+        v = dados[chave]
+        if v not in (None, ""):
+            v = float(str(v).replace(",", "."))
+            if not minimo <= v <= maximo:
+                raise ValueError(f"{chave} fora do intervalo ({minimo} a {maximo})")
+            v = v if chave in ("potencia_w", "fluxo_lm", "consumo_kwh_mes") else int(v)
+        novos[chave] = None if v == "" else v
+    if novos:
+        con.execute(f"UPDATE produto SET {', '.join(k + ' = ?' for k in novos)} WHERE id = ?", (*novos.values(), produto))
 
 
 def salvar_produto(con, nome, tipo="", obs="", produto=None):
@@ -358,6 +381,39 @@ def itens(con, versao):
     return saida
 
 
+# onde entra no orçamento o que é comprado para cada plano da aba Ambientes
+DOS_AMBIENTES = {"iluminacao": ("iluminacao", "Iluminação"), "eletrica": ("materiais", "Elétrica"),
+                 "climatizacao": ("eletrodomesticos", "Climatização")}
+
+
+def itens_dos_ambientes(con, versao):
+    """as compras que vêm dos pontos com produto vinculado: uma linha por plano, tipo e produto (o escolhido).
+    Não são gravadas como item: mudam junto com o ponto."""
+    import instalacoes
+    juntos = {}
+    for p in con.execute("SELECT p.plano, p.tipo, p.comodo, p.quantidade, pp.produto_id FROM ponto_instalacao p "
+                         "JOIN ponto_produto pp ON pp.ponto_id = p.id AND pp.escolhido = 1 "
+                         "WHERE p.versao = ? AND p.removido = 0 ORDER BY p.plano, p.id", (versao,)):
+        grupo = juntos.setdefault((p["plano"], p["tipo"], p["produto_id"]), {"quantidade": 0, "comodos": []})
+        grupo["quantidade"] += p["quantidade"] or 1
+        if p["comodo"] and p["comodo"] not in grupo["comodos"]:
+            grupo["comodos"].append(p["comodo"])
+    saida, usados = [], set()
+    for (plano, tipo, produto), g in juntos.items():
+        categoria, rotulo = DOS_AMBIENTES[plano]
+        # o nome vai para o site publicado: tipo e cômodos, nunca o produto
+        base = f"{rotulo}: {instalacoes.TIPOS[plano].get(tipo, (tipo,))[0]} ({', '.join(g['comodos']) or 'sem cômodo'})"
+        nome, n = base, 1
+        while (categoria, nome) in usados:
+            n += 1
+            nome = f"{base} {n}"
+        usados.add((categoria, nome))
+        saida.append({"categoria": categoria, "nome": nome, "quantidade": g["quantidade"], "unidade": "un", "plano": plano,
+                      "produto_id": produto, "produto": con.execute("SELECT nome FROM produto WHERE id = ?", (produto,)).fetchone()[0],
+                      "ofertas": ofertas(con, produto)})
+    return saida
+
+
 def lista(con, versao, nome="Projeto"):
     """o orçamento no formato que orcamento.py soma: entram os preços atuais do produto escolhido ou, sem
     escolha, de todas as opções. Itens removidos ou que saíram da planta ficam de fora."""
@@ -381,6 +437,11 @@ def lista(con, versao, nome="Projeto"):
             novo["estimativa"] = {"min": it["estimativa_min"], "max": it["estimativa_max"],
                                   "fonte": it["estimativa_fonte"]}
         saida.append(novo)
+    for a in itens_dos_ambientes(con, versao):
+        validas = [o for o in a["ofertas"] if not o["sem_estoque"]] or a["ofertas"]
+        saida.append({"categoria": a["categoria"], "grupo": "", "nome": a["nome"], "quantidade": a["quantidade"], "unidade": "un",
+                      "manual": True, "pecas": [], "cotacoes": [{"loja": o["loja"], "preco": o["preco"], "url": o["url"],
+                                                                 "data": o["data"], "produto": a["produto"]} for o in validas]})
     # do grupo saem só título, serviços e valor: nunca prestador, contato ou planejamento
     for g in grupos(con, versao):
         if not g["servicos"] and g["min"] is None:
@@ -444,6 +505,29 @@ def gravar_lista(con, versao, nova, da_planta=True):
 
 def copiar_versao(con, de, para):
     """itens, opções e grupos passam para a nova versão; produtos e histórico de preços são compartilhados"""
+    con.execute("INSERT OR IGNORE INTO texto SELECT ?, chave, texto, autor, atualizado_em FROM texto WHERE versao = ?", (para, de))
+    for p in con.execute("SELECT * FROM ponto_instalacao WHERE versao = ? ORDER BY id", (de,)).fetchall():
+        dados = {k: p[k] for k in p.keys() if k != "id"}
+        dados["versao"] = para
+        con.execute(f"INSERT INTO ponto_instalacao ({', '.join(dados)}) VALUES ({', '.join('?' * len(dados))})",
+                    tuple(dados.values()))
+    # os pontos copiados mantêm os produtos vinculados (a cópia sai na mesma ordem)
+    antigos = [r[0] for r in con.execute("SELECT id FROM ponto_instalacao WHERE versao = ? ORDER BY id", (de,))]
+    copias = [r[0] for r in con.execute("SELECT id FROM ponto_instalacao WHERE versao = ? ORDER BY id", (para,))]
+    for antigo, copia in zip(antigos, copias[-len(antigos):] if antigos else []):
+        con.execute("INSERT INTO ponto_produto SELECT ?, produto_id, escolhido FROM ponto_produto WHERE ponto_id = ?", (copia, antigo))
+    # circulação, tarifa e ajustes de consumo acompanham a versão (os ajustes por ponto passam ao ponto copiado)
+    novo_ponto = {f"ponto:{a}": f"ponto:{c}" for a, c in zip(antigos, copias[-len(antigos):] if antigos else [])}
+    for tabela in ("consumo", "energia_config", "fluxo_ar"):
+        for r in con.execute(f"SELECT * FROM {tabela} WHERE versao = ?", (de,)).fetchall():
+            dados = {k: r[k] for k in r.keys() if k != "id"}
+            dados["versao"] = para
+            if tabela == "consumo":
+                dados["chave"] = novo_ponto.get(dados["chave"], dados["chave"])
+            con.execute(f"INSERT OR IGNORE INTO {tabela} ({', '.join(dados)}) VALUES ({', '.join('?' * len(dados))})",
+                        tuple(dados.values()))
+    con.execute("INSERT INTO conforto SELECT ?, comodo, temp_min, temp_max, funcionamento, origem, atualizado_em "
+                "FROM conforto WHERE versao = ?", (para, de))
     novos = {}
     for g in con.execute("SELECT * FROM servico_grupo WHERE versao = ?", (de,)).fetchall():
         novos[g["id"]] = con.execute("INSERT INTO servico_grupo (versao, categoria, titulo, planejado, obs, referencia_min, referencia_max) "

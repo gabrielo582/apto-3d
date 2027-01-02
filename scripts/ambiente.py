@@ -1,10 +1,19 @@
 """Importar um modelo pela página local (sem IA) e trocar o projeto aberto. Usado só pelo servidor.py no modo local."""
-import tempfile
+import os, sys, tempfile
 from pathlib import Path
 
 import banco, galeria, historico, modelo, onboarding
 
 LIMITE = 200_000_000                              # maior zip aceito pela página
+
+
+def caminhos(pasta, saida):
+    """o que entra nos comandos prontos da aba Configurações. Só vai para a página local."""
+    saida = Path(saida)
+    descricao = historico.descricao_de(saida) or saida / "apartamento.py"
+    return {"skill": str(Path(__file__).resolve().parent.parent), "saida": str(saida), "projeto": str(pasta),
+            "descricao": str(descricao), "python": "python" if os.name == "nt" else "python3",
+            "docker": sys.platform.startswith("linux") and Path("/.dockerenv").is_file()}
 
 
 def trabalho(pasta):

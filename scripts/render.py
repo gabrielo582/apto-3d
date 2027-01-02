@@ -3,7 +3,7 @@ Uso: python render.py <pasta_saida> [--rapido] [--qualidade rascunho|normal|alta
 --lote N: no máximo N fotos por execução (rode de novo para continuar); as que já existem são puladas.
 --limite SEG: tempo máximo por foto antes de tentar de novo (padrão 900). --refazer: gera de novo mesmo as prontas.
 --qualidade: rascunho (mais rápido), normal (padrão) ou alta (maior e bem mais demorada). --tam tem prioridade sobre ela.
-As fotos saem em paralelo: começa com um processo e, a cada --intervalo (60 s), liga mais um se houver folga de
+As fotos saem em paralelo: começa com um processo e, a cada --intervalo (30 s), liga mais um se houver folga de
 memória, processador e placa de vídeo, até --max (4). --max 1 faz uma de cada vez.
 Se for interrompido, rode de novo: continua de onde parou, inclusive um --refazer pela metade.
 --rapido: sem texturas e sem placa de vídeo (snapshot simples), bom para conferir posições."""
@@ -128,7 +128,7 @@ def pecas_com_textura(corpos, f=None, limite=LIMITE_TEXTURAS):
     return set(sorted(caixas, key=nota, reverse=True)[:limite])
 
 
-def aplicar_materiais(sc, dados, largura, altura, amostras, f=None):
+def aplicar_materiais(sc, dados, largura, altura, amostras, f=None, calado=False):
     ceu = {"kind": "sky", "rotation_rad": 0, "intensity": 1.0,
            "gradient": {"zenith": [1, 1, 1], "horizon": [1, .96, .91], "ground": [.55, .5, .45]}}
     sc.um("render.settings.set", name="fotos", set={
@@ -165,6 +165,8 @@ def aplicar_materiais(sc, dados, largura, altura, amostras, f=None):
                   body_name=a["name"],
                   optics={"ior": 1.5, "boundary": "thin_sheet", "thickness_mm": 6, "shadow_transmission": True})
             vidros += 1
+    if calado and not falhas:
+        return
     print(f"texturas em {n} peças" + (f" ({lisas} com cor lisa, as que menos aparecem)" if lisas else "")
           + f", {vidros} vidros, {len(falhas)} falhas", falhas[:2], flush=True)
 
@@ -225,10 +227,9 @@ class Fotografo:
             self.fechar()
             self.sc = SolidCraft(self.pasta)
             self.sc.um("open", path=str(self.pasta / f"{modelo}.sc"))
-            aplicar_materiais(self.sc, self.dados[modelo], *self.tamanho, f=self.fotos[nome])
+            aplicar_materiais(self.sc, self.dados[modelo], *self.tamanho, f=self.fotos[nome], calado=True)
             self.modelo = modelo
-        tempo = render_uma(self.sc, self.fotos[nome], self.pasta, self.limite, ativos)
-        print("ok", nome, f"{tempo:.0f}s", flush=True)
+        render_uma(self.sc, self.fotos[nome], self.pasta, self.limite, ativos)
 
     def matar(self):
         if self.sc:
@@ -280,7 +281,7 @@ def main():
     limite = int(opcao(args, "--limite", "900"))          # segundos por foto; passou disso, tenta de novo
     restante = int(opcao(args, "--lote", "0")) or None    # fotos por execução; 0 = todas
     maximo = max(int(opcao(args, "--max", "4")), 1)
-    intervalo = int(opcao(args, "--intervalo", "60"))
+    intervalo = int(opcao(args, "--intervalo", "30"))
     pasta, pedidas = Path(args[0]).resolve(), args[1:]
     largura, altura, amostras = map(int, tam.split(","))
     (pasta / "fotos").mkdir(exist_ok=True)
@@ -328,7 +329,7 @@ def main():
         try:
             ruins = fila.rodar(na_fila, lambda: Fotografo(pasta, fotos, dados, tamanho, limite),
                                maximo=min(maximo, len(na_fila)), intervalo=intervalo,
-                               avisar=lambda m: print(m, flush=True))
+                               avisar=lambda m: print(m + "\n", end="", flush=True))
         except KeyboardInterrupt:
             raise SystemExit("interrompido: rode o mesmo comando para continuar de onde parou")
         falhas = [nome for _, nome in ruins]

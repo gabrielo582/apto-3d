@@ -6,6 +6,8 @@ um link público se os valores não devem aparecer."""
 import base64, html, json, os, re, shutil, subprocess, sys, tempfile, zipfile
 from pathlib import Path
 
+import apresentacao, instalacoes
+import energia
 import banco
 import modelo
 import pecas
@@ -82,7 +84,7 @@ def chips(codigos):
     return "".join(f'<button type="button" class="chip" data-pecas="{e(c)}">{e(c)}</button>' for c in codigos)
 
 
-NO_MAPA = ("moveis", "eletrodomesticos")          # o que aparece junto do mapa
+NO_MAPA = ("moveis", "eletrodomesticos", "marcenaria")          # o que aparece junto do mapa
 
 
 def aba_orcamento(linhas, categorias=None, codigos=(), mapa=False):
@@ -136,6 +138,97 @@ PEDIDO_DOCKER = """A skill Apto 3D está no contêiner Docker "apto3d", já liga
 - Depois de gerar o 3D de novo: docker restart apto3d."""
 
 
+# (grupo, [(título, o que faz, comando)]). {skill}, {saida}, {projeto} e {descricao} são preenchidos na página local
+COMANDOS = [
+    ("Página do projeto", [
+        ("Ligar o servidor", "Abre a página no navegador. O terminal fica preso; Ctrl+C desliga.",
+         'python "{skill}/iniciar.py" "{saida}"'),
+        ("Ligar em segundo plano", "Liga e devolve o terminal.", 'python "{skill}/iniciar.py" "{saida}" --fundo'),
+        ("Desligar o servidor", "Desliga o que foi ligado em segundo plano.", 'python "{skill}/iniciar.py" --parar'),
+        ("Atualizar a página", "Refaz a página com as fotos, plantas e textos atuais.",
+         'python "{skill}/scripts/galeria.py" "{saida}" "{descricao}"'),
+    ]),
+    ("Fotos (render)", [
+        ("Gerar as fotos que faltam", "Também continua um render que parou no meio.",
+         'python "{skill}/scripts/render.py" "{saida}"'),
+        ("Refazer todas", "Gera de novo, em qualidade normal.", 'python "{skill}/scripts/render.py" "{saida}" --refazer'),
+        ("Refazer em alta qualidade", "Maior e bem mais demorado.",
+         'python "{skill}/scripts/render.py" "{saida}" --qualidade alta --refazer'),
+        ("Rascunho rápido", "Para conferir o layout. Substitui as fotos atuais.",
+         'python "{skill}/scripts/render.py" "{saida}" --qualidade rascunho --refazer'),
+        ("Refazer uma foto", "Troque geral_topo pelo nome do arquivo em fotos/, sem o .png.",
+         'python "{skill}/scripts/render.py" "{saida}" --refazer geral_topo'),
+    ]),
+    ("Plantas, 3D e site", [
+        ("Gerar as plantas", "Planta mobiliada (troque 1 por 2 para a das medidas).",
+         'python "{skill}/scripts/montar.py" "{descricao}" "{saida}" 1'),
+        ("Gerar o 3D e as fotos", "Depois de mudar a descrição. Fotos que já existem não são refeitas.",
+         'python "{skill}/scripts/montar.py" "{descricao}" "{saida}" 3'),
+        ("Gerar o site para publicar", "Grava a pasta build, sem lojas, links nem contatos. Não envia nada.",
+         'python "{skill}/scripts/build.py" "{saida}"'),
+    ]),
+    ("Programas e atualização", [
+        ("Conferir os programas", "Mostra o que está instalado e o que falta.", 'python "{skill}/scripts/instalar.py"'),
+        ("Instalar o que falta", "Baixa dos releases oficiais, sem pedir administrador.",
+         'python "{skill}/scripts/instalar.py" --baixar'),
+        ("Atualizar a skill", "Depois, desligue e ligue o servidor.", 'git -C "{skill}" pull'),
+        ("Importar projeto de versão antiga", "Leva os dados antigos para o banco, guardando uma cópia.",
+         'python "{skill}/scripts/migrar.py" "{projeto}"'),
+    ]),
+]
+SEM_CAMINHO = {"skill": ".", "saida": "PASTA_DE_SAIDA", "projeto": "PASTA_DO_PROJETO", "descricao": "apartamento.py"}
+
+
+def comandos_basicos():
+    def cartao(titulo, texto, comando):
+        pronto = comando
+        for chave, valor in SEM_CAMINHO.items():
+            pronto = pronto.replace("{" + chave + "}", valor)
+        return (f'<li><div><b>{e(titulo)}</b><span>{e(texto)}</span></div><code data-modelo="{e(comando)}">{e(pronto)}</code>'
+                '<button type="button" class="botao" data-copiar>Copiar</button></li>')
+    grupos = "".join(f'<h3>{e(g)}</h3><ul class="comandos">' + "".join(cartao(*c) for c in itens) + "</ul>"
+                     for g, itens in COMANDOS)
+    return ('<h2>Comandos básicos</h2><p class="nota" id="comandos-nota">Para rodar no terminal, sem IA. Rode na pasta da '
+            'skill e troque as palavras em maiúsculas pelos seus caminhos.</p>' + grupos)
+
+
+def aba_planos(saida, dados, lista_pecas, pontos, titulos, conforto, custo=None, fluxos=None):
+    """aba Ambientes: uma planta e uma tabela por plano de instalação"""
+    if not dados.get("comodos"):
+        return '<p class="nota">Os planos de luz, elétrica e climatização aparecem depois que a planta for gerada.</p>'
+    botoes, paineis = [], []
+    for plano, nome in instalacoes.PLANOS.items():
+        do_plano = [p for p in pontos if p["plano"] == plano]
+        botoes.append(f'<button type="button" class="botao" data-plano="{plano}" aria-pressed="false">{e(nome)} ({len(do_plano)})</button>')
+        linhas = instalacoes.linhas_da_tabela(do_plano, titulos)
+        corpo = ('<table class="pontos"><thead><tr>' + "".join(f"<th>{e(c)}</th>" for c in instalacoes.colunas(plano)) + "</tr></thead><tbody>"
+                 + "".join(f'<tr data-id="{p["id"]}">' + "".join(f"<td>{v}</td>" for v in l) + "</tr>"
+                           for p, l in zip(do_plano, linhas)) + "</tbody></table>") if do_plano else '<p class="nota">Nenhum ponto neste plano.</p>'
+        if plano == "climatizacao":
+            corpo += ('<h3>Conforto térmico</h3><table class="conforto"><thead><tr>'
+                      + "".join(f"<th>{e(c)}</th>" for c in instalacoes.COLUNAS_CONFORTO) + "</tr></thead><tbody>"
+                      + "".join(f'<tr data-comodo="{e(c["nome"])}">' + "".join(f"<td>{v}</td>" for v in l) + "</tr>"
+                                for c, l in zip(dados["comodos"], instalacoes.linhas_de_conforto(dados, conforto, titulos)))
+                      + "</tbody></table>")
+        controle = ""
+        if plano == "climatizacao" and fluxos:
+            controle = '<label class="chave-ar"><input type="checkbox" id="ar-com" checked> Circulação de ar com os aparelhos</label>'
+            corpo += energia.textos_do_fluxo(fluxos, dados["comodos"], titulos)
+        paineis.append(f'<div data-painel-plano="{plano}" hidden><div class="acoes-plano"></div>' + controle
+                       + instalacoes.desenho(dados, lista_pecas, do_plano, plano, titulos,
+                                             fluxos if plano == "climatizacao" else None) + corpo + "</div>")
+    if custo is not None:
+        botoes.append('<button type="button" class="botao" data-plano="energia" aria-pressed="false">Custo de energia</button>')
+        texto = json.dumps(custo, ensure_ascii=False).replace("<", "\\u003c")
+        paineis.append('<div data-painel-plano="energia" hidden><div class="acoes-plano"></div><div id="energia"></div>'
+                       f'<script type="application/json" id="energia-dados">{texto}</script></div>')
+    # o que a página local usa para preencher o formulário (não leva nada que a tabela já não mostre)
+    extra = json.dumps({"tipos": {k: {t: [v[0], v[3]] for t, v in ts.items()} for k, ts in instalacoes.TIPOS.items()},
+                        "pontos": pontos, "conforto": conforto}, ensure_ascii=False).replace("<", "\\u003c")
+    return (f'<h2>Ambientes</h2><div class="sub" role="group" aria-label="Plano">{"".join(botoes)}</div>'
+            + "".join(paineis) + f'<script type="application/json" id="planos-dados">{extra}</script>')
+
+
 def aba_ambiente(com_ia):
     """três jeitos de montar o ambiente; a importação por arrastar só aparece no servidor local (edicao.js)"""
     clone = f"git clone {modelo.REPOSITORIO}.git"
@@ -161,7 +254,8 @@ def aba_ambiente(com_ia):
             'no seu computador (como o Claude Code ou o Gemini CLI) trabalha nele por docker exec. Envie este pedido:</p>'
             f'<pre class="codigo" id="pedido-docker">{e(PEDIDO_DOCKER)}</pre>'
             '<button type="button" class="botao" onclick="navigator.clipboard.writeText('
-            "document.getElementById('pedido-docker').textContent).then(()=>this.textContent='Copiado')\">Copiar o pedido</button></div>")
+            "document.getElementById('pedido-docker').textContent).then(()=>this.textContent='Copiado')\">Copiar o pedido</button></div>"
+            + comandos_basicos())
 
 
 def dados_do_mapa(svg, lista_pecas, linhas, codigos, categorias):
@@ -183,6 +277,12 @@ def dados_do_mapa(svg, lista_pecas, linhas, codigos, categorias):
 def pecas_da_pagina(pagina):
     """o mesmo {código: rótulo, lugar, itens} que a página pública leva, para a visita 3D; "{}" se não houver"""
     achado = re.search(r'<script type="application/json" id="pecas-dados">(.*?)</script>', pagina, re.S)
+    return achado[1] if achado else "{}"
+
+
+def planos_da_pagina(pagina):
+    """os pontos de instalação que a página leva (aba Ambientes), para a visita 3D"""
+    achado = re.search(r'<script type="application/json" id="planos-dados">(.*?)</script>', pagina, re.S)
     return achado[1] if achado else "{}"
 
 
@@ -312,7 +412,22 @@ def main(saida, descricao=None, arq_orcamento=None, com_orcamento=True, destino=
                        arquivo("Resumo (Markdown)", planilhas[1]), "</ul>"]
 
         codigos = {(l["categoria"], l["nome"]): o["pecas"] for o, l in zip((lista or {}).get("itens", []), linhas or []) if o.get("pecas")}
-        partes = {"__TITULO__": e(nome), "__FOTOS__": "".join(corpo),
+        textos, pontos, conforto = {}, [], {}
+        custo, fluxos = None, None
+        base, versao = banco.localizar(saida)
+        if (base / banco.NOME).is_file():
+            with banco.abrir(base) as con:
+                textos = apresentacao.ler(con, versao)
+                pontos = instalacoes.listar(con, versao)
+                conforto = instalacoes.conforto(con, versao)
+                if dados.get("comodos"):
+                    custo = energia.resumo(con, versao, dados, pecas_da_planta)
+                    fluxos = energia.fluxo(con, versao, dados)
+        documento = apresentacao.pagina(saida, nome, dados, pecas_da_planta, linhas, (lista or {}).get("categorias")
+                                        or orcamento.CATEGORIAS, [p.stem for p in plantas], [f.stem for f in fotos], textos, faixa, pontos, conforto)
+        titulos = {c["nome"]: textos.get(f"comodo.{apresentacao.slug(c['nome'])}.titulo") or c["nome"] for c in dados.get("comodos", [])}
+        partes = {"__TITULO__": e(nome), "__FOTOS__": "".join(corpo), "__PROJETO__": documento,
+                  "__AMBIENTES__": aba_planos(saida, dados, pecas_da_planta, pontos, titulos, conforto, custo, fluxos),
                   "__ORCAMENTO__": aba_orcamento(linhas, (lista or {}).get("categorias"), codigos, bool(mapa_svg))
                                    + dados_do_mapa(mapa_svg, pecas_da_planta, linhas, codigos, (lista or {}).get("categorias")),
                   "__ANEXOS__": "".join(anexos), "__AMBIENTE__": aba_ambiente("".join(com_ia))}

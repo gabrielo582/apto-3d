@@ -1,6 +1,8 @@
 """API de edição do orçamento, usada pelo servidor.py só no modo local."""
+import apresentacao
 import banco
-import pecas
+import pecas, instalacoes
+import energia
 import orcamento
 import quiz
 import json
@@ -16,7 +18,9 @@ def estado():
         itens = banco.itens(con, versao)
         da_planta = [{"codigo": p["codigo"], "rotulo": pecas.rotulo(p)} for p in pecas.listar(con, versao)]
         produtos = [{**dict(r), "ofertas": banco.ofertas(con, r["id"])} for r in
-                    con.execute("SELECT id, nome, tipo, obs FROM produto ORDER BY nome COLLATE NOCASE")]
+                    con.execute(f"SELECT id, nome, tipo, obs, {', '.join(banco.TECNICOS)} FROM produto ORDER BY nome COLLATE NOCASE")]
+        pontos_produtos = instalacoes.produtos_dos_pontos(con, versao)
+        ambientes = banco.itens_dos_ambientes(con, versao)
         lojas = [r[0] for r in con.execute("SELECT nome FROM loja ORDER BY nome")]
         grupos = banco.grupos(con, versao)
         tipos = dict(con.execute("SELECT chave, tipo FROM categoria").fetchall())
@@ -39,7 +43,12 @@ def estado():
         it["total_min"], it["total_max"] = (l["total_min"], l["total_max"]) if l else (None, None)
         if it["servico_grupo_id"] and it["estimativa_min"] is not None:     # dentro do grupo, só informativo
             it["total_min"], it["total_max"] = (it["estimativa_min"] * it["quantidade"], it["estimativa_max"] * it["quantidade"])
-    return {"titulo": titulo[0] if titulo else None, "versao": versao, "carregada": carregada, "pecas": da_planta, "perguntas": perguntas, "itens": itens, "grupos": grupos, "pendentes": pendentes, "produtos": produtos, "lojas": lojas,
+    por_nome = {(l["categoria"], l["nome"]): l for l in linhas}
+    for a in ambientes:
+        l = por_nome.get((a["categoria"], a["nome"]), {})
+        a["total_min"], a["total_max"] = l.get("total_min"), l.get("total_max")
+        del a["ofertas"]
+    return {"ambientes": ambientes, "pontos_produtos": pontos_produtos, "titulo": titulo[0] if titulo else None, "versao": versao, "carregada": carregada, "pecas": da_planta, "perguntas": perguntas, "itens": itens, "grupos": grupos, "pendentes": pendentes, "produtos": produtos, "lojas": lojas,
             "categorias": [{"chave": c, "nome": n, "basica": c in dict(banco.CATEGORIAS), "servico": tipos.get(c) == "servico"}
                            for c, n in categorias.items()],
             "totais": totais, "sem_preco": sem,
@@ -66,7 +75,38 @@ ROTULOS = {"renomear": "mudou o nome", "responder": "respondeu uma pergunta", "r
            "ligar": "vinculou um produto", "desligar": "desvinculou um produto", "salvar_produto": "salvou um produto",
            "excluir_produto": "excluiu um produto", "preco": "registrou um preço", "novo_ponto": "marcou um ponto no mapa",
            "apagar_ponto": "apagou um ponto do mapa", "remover": "removeu um item", "restaurar": "trouxe um item de volta",
-           "regerar": "atualizou os anexos", "ligar_pecas": "ligou itens à planta", "servico_na_peca": "criou um serviço numa peça"}
+           "regerar": "atualizou os anexos", "ligar_pecas": "ligou itens à planta", "salvar_textos": "editou os textos do projeto", "servico_na_peca": "criou um serviço numa peça",
+           "salvar_ponto_inst": "editou um plano de instalação", "apagar_ponto_inst": "apagou um ponto de instalação",
+           "propor_instalacao": "pediu sugestão de pontos",
+           "salvar_conforto": "ajustou o conforto térmico", "salvar_consumo": "ajustou o consumo de um aparelho", "salvar_consumos": "ajustou o uso dos aparelhos", "salvar_tarifa": "mudou os dados da conta de energia", "ligar_ponto": "vinculou um produto a um ponto",
+           "desligar_ponto": "desvinculou um produto de um ponto", "escolher_ponto": "escolheu o produto de um ponto", "tensao_imovel": "definiu a tensão das tomadas"}
+INSTALACAO = ("salvar_consumos", "salvar_consumo", "salvar_tarifa", "salvar_ponto_inst", "apagar_ponto_inst", "propor_instalacao", "salvar_conforto", "tensao_imovel")
+
+
+def instalacao(d, saida):
+    """pontos de iluminação, elétrica e climatização (aba Ambientes)"""
+    pasta, versao = ORCAMENTO
+    if not (saida / "projeto.json").is_file():
+        raise ValueError("a planta ainda não foi gerada")
+    dados = json.loads((saida / "projeto.json").read_text(encoding="utf-8"))
+    with quiz.abrir(pasta) as con:
+        if d["acao"] == "apagar_ponto_inst":
+            instalacoes.remover(con, versao, [int(d["id"])])
+        elif d["acao"] == "propor_instalacao":
+            instalacoes.propor(con, versao, dados, pecas.listar(con, versao), d["plano"])
+        elif d["acao"] == "salvar_conforto":
+            instalacoes.gravar_conforto(con, versao, dict(d["conforto"]))
+        elif d["acao"] == "salvar_consumo":
+            energia.gravar_consumo(con, versao, str(d["chave"]), dict(d["consumo"]))
+        elif d["acao"] == "salvar_consumos":
+            for l in list(d["linhas"])[:200]:
+                energia.gravar_consumo(con, versao, str(l["chave"]), dict(l["consumo"]))
+        elif d["acao"] == "salvar_tarifa":
+            energia.gravar_tarifa(con, versao, dict(d["tarifa"]))
+        elif d["acao"] == "tensao_imovel":
+            instalacoes.tensao_do_imovel(con, versao, d["volts"])
+        else:
+            instalacoes.gravar(con, versao, dict(d["ponto"]), dados)
 
 
 def ponto(d, saida):
@@ -84,7 +124,7 @@ def ponto(d, saida):
 
 
 # o que vale antes de a lista sair da planta: preferências, nome do projeto e o catálogo de produtos
-ANTES_DA_PLANTA = {"renomear", "responder", "restaurar_resposta", "nova_pergunta", "editar_pergunta", "exportar_pergunta",
+ANTES_DA_PLANTA = {"salvar_textos", "renomear", "responder", "restaurar_resposta", "nova_pergunta", "editar_pergunta", "exportar_pergunta",
                    "remover_pergunta", "salvar_produto", "excluir_produto", "preco"}
 
 
@@ -96,7 +136,9 @@ def agir(d):
         vincula = acao == "salvar_produto" and d.get("item") is not None
         if (acao not in ANTES_DA_PLANTA or vincula) and not banco.carregada(con, versao):
             raise ValueError("a lista ainda não saiu da planta; por enquanto, só o catálogo de produtos aceita lançamentos")
-        if acao == "renomear":
+        if acao == "salvar_textos":
+            apresentacao.gravar(con, versao, d["textos"], "pessoa")
+        elif acao == "renomear":
             con.execute("INSERT OR REPLACE INTO projeto VALUES ('titulo', ?)", (banco.texto(d["titulo"], "nome do projeto", limite=80),))
         elif acao == "responder":
             quiz.responder(con, d["chave"], d["valor"], "pessoa")
@@ -173,11 +215,21 @@ def agir(d):
             # cadastro no catálogo; o primeiro preço e o vínculo com uma subcategoria são opcionais
             produto = None if d.get("produto") is None else int(d["produto"])
             pid = banco.salvar_produto(con, d["nome"], d.get("tipo"), d.get("obs"), produto)
+            banco.dados_tecnicos(con, pid, d)
+            if d.get("ponto") is not None:
+                instalacoes.ligar_produto(con, versao, int(d["ponto"]), pid)
             if d.get("preco") is not None or str(d.get("loja") or "").strip() or str(d.get("url") or "").strip():
                 banco.ofertar(con, pid, d.get("loja"), d.get("preco"), d.get("url"), autor="pessoa", sem_estoque=d.get("sem_estoque"))
             if d.get("item") is not None:
                 banco.ligar(con, item_de_produto(con, d, versao), pid)
+        elif acao in ("ligar_ponto", "desligar_ponto", "escolher_ponto"):
+            fazer = {"ligar_ponto": instalacoes.ligar_produto, "desligar_ponto": instalacoes.desligar_produto,
+                     "escolher_ponto": instalacoes.escolher_produto}[acao]
+            fazer(con, versao, int(d["ponto"]), int(d["produto"]))
         elif acao == "excluir_produto":
+            if con.execute("SELECT 1 FROM ponto_produto pp JOIN ponto_instalacao p ON p.id = pp.ponto_id "
+                           "WHERE pp.produto_id = ? AND p.removido = 0", (int(d["produto"]),)).fetchone():
+                raise ValueError("o produto está vinculado a um ponto da aba Ambientes; tire o vínculo antes")
             if con.execute("SELECT 1 FROM item_produto WHERE produto_id = ?", (int(d["produto"]),)).fetchone():
                 raise ValueError("o produto está vinculado a uma subcategoria; tire o vínculo antes")
             con.execute("DELETE FROM produto WHERE id = ?", (int(d["produto"]),))

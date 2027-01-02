@@ -21,9 +21,16 @@
   button:focus-visible, a:focus-visible, summary:focus-visible { outline:2px solid var(--cor); outline-offset:2px; }
   main.largura { padding-top:22px; padding-bottom:48px; }        /* .largura sozinha zera o vertical */
   section[hidden], [hidden] { display:none !important; }
-  .sub { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:16px; }
-  .sub .botao[aria-pressed=true] { background:var(--cor); border-color:var(--cor); color:#161513; }
+  .sub { display:flex; gap:4px; flex-wrap:wrap; margin-bottom:24px; border-bottom:1px solid var(--borda); }
+  .sub .botao { background:none; border:0; border-bottom:3px solid transparent; border-radius:0; color:var(--fraco); padding:10px 14px; margin-bottom:-1px; }
+  .sub .botao[aria-pressed=true] { border-bottom-color:var(--cor); color:var(--texto); }
+  .botao:disabled { opacity:.45; cursor:default; }
   .passos { padding-left:20px; } .passos li { margin-bottom:10px; }
+  .comandos { list-style:none; padding:0; display:grid; gap:10px; }
+  .comandos li { display:grid; grid-template-columns:1fr auto; gap:8px 12px; align-items:center; border:1px solid var(--borda); border-radius:10px; padding:12px 13px; background:var(--cartao); }
+  .comandos li > div { grid-column:1 / -1; display:flex; flex-direction:column; } .comandos li span { font-size:13px; opacity:.7; }
+  .comandos code { font-size:13px; white-space:pre-wrap; overflow-wrap:anywhere; min-width:0; }
+  @media (max-width:640px) { .comandos li { grid-template-columns:1fr; } .comandos button { justify-self:start; } }
   .codigo { white-space:pre-wrap; overflow-wrap:anywhere; background:var(--cartao); border:1px solid var(--borda); border-radius:10px; padding:13px; margin:6px 0; font-size:13px; }
   @media (max-width:640px) { header nav { overflow-x:auto; } header nav button { font-size:13px; flex:1 0 auto; padding-left:6px; padding-right:6px; } }
   /* abrir com #aba rolaria a seção para baixo do menu fixo: a margem mantém a página no topo */
@@ -98,21 +105,159 @@
     td.n { white-space:normal; }
     td[data-r]::before { content:attr(data-r) ": "; color:var(--fraco); }
   }
+  /* ------------------------------------------------ documento do projeto (folhas A4 deitadas) */
+  .barra-doc { display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin-bottom:14px; }
+  .documento { display:grid; gap:18px; }
+  .folha { container-type:inline-size; position:relative; aspect-ratio:297/210; overflow:hidden; background:#fff; color:#33302a;
+    border-radius:6px; --verde:#4c5737; --linha:#e3ddd0; --suave:#77716a; }
+  .folha h2, .folha h3 { font-family:Georgia, "Times New Roman", serif; color:var(--verde); line-height:1.1; margin:0; }
+  :where(.folha > :not(footer):not(img)) { font-size:1.35cqw; }
+  .folha { padding:4% 4.5% 5%; display:flex; flex-direction:column; gap:1.6%; }
+  .folha h3 { font-size:3cqw; flex:none; } .folha h4 { color:#a4573a; margin:1.4cqw 0 .6cqw; font-size:1.35cqw; }
+  .folha p { margin:0; } .folha small, .folha .miudo, .folha dt, .folha figcaption { color:var(--suave); font-size:1.1cqw; }
+  .folha footer { position:absolute; left:4.5cqw; right:4.5cqw; bottom:1.8cqw; font-size:1cqw; color:var(--suave); }
+  .documento { counter-reset:pagina; } .folha { counter-increment:pagina; }
+  .folha footer::after { content:counter(pagina); float:right; }
+  .folha img { min-height:0; min-width:0; object-fit:cover; border-radius:.6cqw; display:block; }
+  .folha img.planta { object-fit:contain; background:#fff; }
+  .folha.capa { flex-direction:row; padding:0; gap:0; }
+  .folha.dupla { gap:2.5%; }
+  .lado-capa { width:33%; background:var(--verde, #4c5737); color:#f6f1e4; padding:5cqw 4cqw; display:flex; flex-direction:column; gap:2cqw; }
+  .folha .lado-capa h2 { color:#f6f1e4; font-size:4cqw; overflow-wrap:anywhere; } .lado-capa .data { margin-top:auto; }
+  .folha.capa > img { width:67%; height:100%; border-radius:0; object-position:center; }
+  .folha.dupla { flex-direction:row; } .folha.dupla > .coluna { flex:0 0 34%; display:flex; flex-direction:column; gap:1.4cqw; }
+  .folha.dupla > img { flex:1; height:100%; }
+  .folha.comodo > img { flex:0 0 58%; } .folha.comodo > .coluna { flex:1; }
+  .folha dl { margin:0; } .folha dt { border-top:1px solid var(--linha); padding-top:.7cqw; } .folha dd { margin:0 0 .7cqw; font-weight:700; }
+  .folha .lista { white-space:pre-line; line-height:1.55; }
+  .folha table { font-size:1.2cqw; width:100%; border-collapse:collapse; }
+  .folha th, .folha td { border:0; border-bottom:1px solid var(--linha); padding:.75cqw .8cqw .75cqw 0; color:inherit; white-space:normal; }
+  .folha th { color:var(--suave); font-weight:600; font-size:1.05cqw; }
+  .bolinha { display:inline-block; width:1cqw; height:1cqw; border-radius:50%; border:1px solid #0002; margin:0 .4cqw 0 .6cqw; }
+  .mosaico { flex:1; min-height:0; display:grid; grid-template-columns:repeat(3, 1fr); grid-auto-rows:1fr; gap:1.2cqw; }
+  .mosaico figure { display:flex; flex-direction:column; min-height:0; gap:.4cqw; } .mosaico img { flex:1; width:100%; height:0; }
+  .paleta { display:grid; grid-template-columns:repeat(6, 1fr); gap:1.6cqw; }
+  .cor { display:flex; flex-direction:column; gap:.3cqw; min-width:0; } .cor i { display:block; aspect-ratio:1/1.05; border-radius:.6cqw; border:1px solid #0001; }
+  .cor span { font-size:1.05cqw; }
+  .resumo { display:grid; grid-template-columns:repeat(2, 1fr); gap:1.4cqw; }
+  .resumo .cor { border:1px solid var(--linha); border-radius:.8cqw; padding:1.6cqw; } .resumo b { font-size:2cqw; }
+  .elevacao { flex:1; min-height:0; width:100%; }
+  .elevacao .rot { font:600 12px system-ui; text-anchor:middle; fill:#2b2620; paint-order:stroke; stroke:#fff; stroke-width:3px; }
+  .elevacao .num { font:12px system-ui; text-anchor:middle; fill:#9b2f3f; } .elevacao .num.lado { text-anchor:start; }
+  .elevacao .cota { stroke:#9b2f3f; stroke-width:1; fill:none; }
+  .folha .aviso { margin-top:auto; font-size:1cqw; color:var(--suave); }
+  /* vazio não aparece para quem só lê; no modo de edição, mostra a dica */
+  .livre:empty, .livre.fonte, .porques:has(> .livre:empty), .folha.sem-texto { display:none; }
+  .editando .livre:empty, .editando .livre.fonte, .editando .porques:has(> .livre) { display:block; }
+  .editando .folha.sem-texto { display:flex; }
+  .editando .livre { outline:1px dashed #a4573a; outline-offset:2px; min-width:8cqw; min-height:1.4em; cursor:text; }
+  .editando .livre:empty::before { content:attr(data-dica); color:#a4a096; }
+  .editando .folha { aspect-ratio:auto; min-height:56cqw; overflow:visible; } .editando .gerado { display:none; }
+  .folha.dupla > .larga { flex:1; min-width:0; min-height:0; display:flex; flex-direction:column; gap:1cqw; }
+  .folha.dupla > .larga > .elevacao { flex:1; }
+  .folha table.compras td:nth-child(2), .folha table.compras td:nth-child(3) { white-space:nowrap; text-align:right; }
+  .folha table.compras th:nth-child(n+2) { text-align:right; }
+  .folha table.compras td { padding-top:.45cqw; padding-bottom:.45cqw; }
+  .folha tr.grupo td { font-weight:700; color:var(--verde); border-bottom:2px solid var(--verde); padding-top:1cqw; }
+  .passos-doc { display:grid; grid-template-columns:repeat(4, 1fr); gap:1.4cqw; }
+  .passo { border-top:2px solid var(--verde); padding-top:.6cqw; display:flex; flex-direction:column; gap:.3cqw; font-size:1.15cqw; }
+  @media screen and (max-width:700px) {
+    .folha { container-type:normal; aspect-ratio:auto; font-size:14px; padding:16px 16px 40px; flex-direction:column !important; }
+    .folha > *, .folha h3, .folha table, .folha h4, .folha small, .folha .miudo, .folha dt, .folha figcaption, .folha footer, .cor span { font-size:14px !important; }
+    .folha h3 { font-size:21px !important; } .folha img, .folha .lado-capa, .folha.dupla > .coluna { width:100% !important; height:auto !important; flex:none !important; }
+    .mosaico, .paleta, .passos-doc { grid-template-columns:repeat(2, 1fr); } .passo { font-size:14px; } .folha.dupla > .larga { width:100%; } .mosaico img { height:auto; aspect-ratio:4/3; }
+    .folha table { display:block; overflow-x:auto; font-size:12px !important; } .folha th { font-size:11px !important; } .folha thead { display:table-header-group; }
+    .folha tbody { display:table-row-group; } .folha tr { display:table-row; } .folha td { display:table-cell; }
+  }
+  /* ------------------------------------------------ o projeto no site: página corrida e sumário ao lado */
+  .barra-doc #baixar-pdf, .barra-doc #voltar-web, .barra-doc .so-folhas { display:none; }
+  .barra-doc.folhas #baixar-pdf, .barra-doc.folhas #voltar-web, .barra-doc.folhas .so-folhas { display:inline-block; }
+  .barra-doc.folhas #exportar-pdf { display:none; }
+  .corpo-doc { display:grid; grid-template-columns:200px minmax(0, 1fr); gap:24px; align-items:start; }
+  .corpo-doc.folhas { display:block; }
+  .sumario-web { position:sticky; top:12px; display:flex; flex-direction:column; gap:2px; max-height:calc(100vh - 24px); overflow:auto; }
+  .corpo-doc.folhas .sumario-web { display:none; }
+  .sumario-web button { text-align:left; background:none; border:0; border-left:2px solid var(--borda); color:var(--fraco); padding:7px 12px; cursor:pointer; font:inherit; font-size:14px; }
+  .sumario-web button.aqui { border-color:var(--cor); color:var(--texto); font-weight:600; }
+  .indice { list-style:none; padding:0; margin:0; columns:2; column-gap:5cqw; font-size:1.5cqw !important; }
+  .indice li { display:flex; justify-content:space-between; border-bottom:1px solid var(--linha); padding:1cqw 0; break-inside:avoid; }
+  .folha.instalacao > .larga { align-items:center; } .planta-inst { width:100%; height:100%; min-height:0; flex:1; }
+  .planta-inst .ponto { cursor:pointer; }
+  @media screen {
+    .documento.web { display:block; }
+    .documento.web .folha { container-type:normal; aspect-ratio:auto; overflow:visible; background:none; color:var(--texto); border-radius:0;
+      padding:0 0 22px; gap:12px; flex-direction:column; scroll-margin-top:16px; --verde:var(--cor); --linha:var(--borda); --suave:var(--fraco); }
+    .documento.web .folha[data-sec] { border-top:1px solid var(--borda); padding-top:22px; }
+    .documento.web .folha:first-child { border-top:0; padding-top:0; }
+    .documento.web .folha.sumario, .documento.web .folha footer { display:none; }
+    .documento.web .folha > *, .documento.web .folha p, .documento.web .folha table, .documento.web .folha h4 { font-size:15px; }
+    .documento.web .folha h3 { font-size:23px; } .documento.web .folha h4 { margin:12px 0 4px; }
+    .documento.web .folha small, .documento.web .folha .miudo, .documento.web .folha dt, .documento.web .folha figcaption, .documento.web .cor span, .documento.web .folha th { font-size:13px; }
+    .documento.web .passo { font-size:14px; } .documento.web .folha .resumo b { font-size:19px; }
+    .documento.web .lado-capa { width:100%; border-radius:12px; padding:26px; gap:8px; }
+    .documento.web .folha .lado-capa h2 { font-size:32px; } .documento.web .lado-capa .data { margin:0; }
+    .documento.web .folha img { width:100%; height:auto; flex:none; border-radius:12px; }
+    .documento.web .folha.capa > img { width:100%; height:auto; }
+    .documento.web .folha.dupla > .coluna, .documento.web .folha.dupla > .larga { flex:none; width:100%; gap:10px; }
+    .documento.web .folha.dupla > img.planta { max-width:760px; align-self:center; }
+    .documento.web .folha.comodo { display:grid; grid-template-columns:repeat(auto-fit, minmax(300px, 1fr)); align-items:start; gap:20px; }
+    .documento.web .mosaico { grid-auto-rows:auto; gap:10px; } .documento.web .mosaico img { height:auto; aspect-ratio:4/3; }
+    .documento.web .paleta { grid-template-columns:repeat(auto-fill, minmax(130px, 1fr)); gap:14px; }
+    .documento.web .resumo, .documento.web .passos-doc { grid-template-columns:repeat(auto-fill, minmax(210px, 1fr)); gap:12px; }
+    .documento.web .elevacao, .documento.web .planta-inst { background:#fff; color:#33302a; border-radius:12px; width:100%; height:auto; max-height:70vh; flex:none; }
+    .documento.web .bolinha { width:10px; height:10px; margin:0 4px 0 6px; }
+    .documento.web table { display:block; overflow-x:auto; } .documento.web thead { display:table-header-group; }
+    .documento.web tbody { display:table-row-group; } .documento.web tr { display:table-row; } .documento.web td { display:table-cell; }
+  }
+  @media screen and (max-width:700px) {
+    .corpo-doc { display:block; }
+    .sumario-web { position:static; flex-direction:row; overflow-x:auto; margin-bottom:12px; }
+    .sumario-web button { white-space:nowrap; border-left:0; border-bottom:2px solid var(--borda); }
+  }
+  /* aba Ambientes */
+  #ambientes h2 { margin-bottom:14px; } #ambientes h3 { font-size:16px; margin:36px 0 12px; } #ambientes p { margin:10px 0; line-height:1.5; }
+  #ambientes table { margin:8px 0; } #ambientes .chave-ar { margin:14px 0; }
+  .acoes-plano { margin-bottom:12px; }
+  .topo-energia { display:flex; gap:12px 24px; justify-content:space-between; align-items:center; flex-wrap:wrap; margin-bottom:18px; }
+  .topo-energia p { margin:0 !important; flex:1 1 320px; }
+  .barra-tabela { display:flex; gap:12px; flex-wrap:wrap; justify-content:space-between; align-items:center; position:sticky; bottom:0; background:var(--cartao); border:1px solid var(--borda); border-radius:10px; padding:10px 12px; margin-top:10px; }
+  .barra-tabela:empty { display:none; } .barra-tabela > span { display:flex; gap:12px; align-items:center; flex-wrap:wrap; color:var(--fraco); font-size:13px; }
+  #ambientes .planta-inst { display:block; max-width:820px; width:100%; height:auto; background:#fff; border-radius:12px; margin:10px 0; flex:none; }
+  #ambientes table { font-size:14px; }
+  .chave-ar { display:flex; gap:8px; align-items:center; margin:8px 0; cursor:pointer; }
+  .totais-energia { display:grid; grid-template-columns:repeat(auto-fit,minmax(155px,1fr)); gap:12px; margin:20px 0 0; }
+  .totais-energia > div { border:1px solid #8885; border-radius:10px; padding:10px 12px; } .totais-energia b { display:block; font-size:20px; }
+  .tarifa { display:flex; flex-wrap:wrap; gap:12px 20px; align-items:flex-end; } .tarifa label { display:flex; flex-direction:column; gap:6px; font-size:13px; color:var(--fraco); } .tarifa input { color:var(--texto); width:140px; padding:6px 8px; border-radius:8px; border:1px solid #8886; background:transparent; color:inherit; }
+  .rolagem { overflow-x:auto; } .consumo small { display:block; opacity:.6; } .consumo .periodo { white-space:nowrap; }
+  .consumo input.uso { width:52px; -moz-appearance:textfield; } .consumo input.uso::-webkit-inner-spin-button, .consumo input.uso::-webkit-outer-spin-button { -webkit-appearance:none; margin:0; } .consumo td { white-space:nowrap; padding-left:4px; padding-right:4px; } .consumo td:first-child { white-space:normal; } .consumo select { max-width:104px; } .consumo input, .consumo select { padding:4px 6px; border-radius:6px; border:1px solid #8886; background:transparent; color:inherit; } .consumo option { color:#222; }
+  .consumo .alto { color:#e07a5f; font-weight:700; } #energia table { width:100%; border-collapse:collapse; } #energia td, #energia th { padding:6px 8px; border-bottom:1px solid #8884; text-align:left; }
+  @media print {
+    @page { size:A4 landscape; margin:0; }
+    :root, body { background:#fff; } * { -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+    body > :not(main), main > :not(#projeto), .barra-doc, #cartao, #pista { display:none !important; }
+    main.largura, .largura { max-width:none; padding:0 !important; margin:0; }
+    .documento { display:block; }
+    .folha { width:297mm; height:209.5mm; aspect-ratio:auto; border-radius:0; break-after:page; break-inside:avoid; }
+    .folha:last-child { break-after:auto; } .folha.sem-texto { display:none !important; }
+  }
 </style>
 </head>
 <body data-3d="nao">
 <header><div class="largura">
   <h1>__TITULO__</h1>
   <nav role="tablist" aria-label="Seções">
-    <button role="tab" data-aba="fotos">Fotos</button>
+    <button role="tab" data-aba="projeto">Projeto</button>
     <button role="tab" data-aba="3d">3D</button>
+    <button role="tab" data-aba="fotos">Fotos</button>
+    <button role="tab" data-aba="ambientes">Ambientes</button>
     <button role="tab" data-aba="orcamento">Orçamento</button>
     <button role="tab" data-aba="anexos">Anexos</button>
-    <button role="tab" data-aba="ambiente">Ambiente</button>
+    <button role="tab" data-aba="ambiente">Configurações</button>
   </nav>
 </div></header>
 <main class="largura">
   <section id="fotos" role="tabpanel">__FOTOS__</section>
+  <section id="ambientes" role="tabpanel" hidden>__AMBIENTES__</section>
   <section id="3d" role="tabpanel" hidden>
     <div class="com3d">
       <p class="barra"><a class="botao" href="visao-3d/" target="_blank" rel="noopener">Abrir em tela cheia</a></p>
@@ -120,6 +265,7 @@
     </div>
     <p class="sem3d nota">A visita 3D precisa do servidor do projeto ligado e de um modelo 3D. Rode <code>python iniciar.py</code>.</p>
   </section>
+  <section id="projeto" role="tabpanel" hidden>__PROJETO__</section>
   <section id="orcamento" role="tabpanel" hidden>__ORCAMENTO__</section>
   <section id="anexos" role="tabpanel" hidden>__ANEXOS__</section>
   <section id="ambiente" role="tabpanel" hidden>__AMBIENTE__</section>
@@ -142,7 +288,7 @@
   document.querySelector('.com3d').hidden = !tem3d;
   document.querySelector('.sem3d').hidden = tem3d;
   function abrir(nome) {
-    if (!abas.some(b => b.dataset.aba === nome)) nome = 'fotos';
+    if (!abas.some(b => b.dataset.aba === nome)) nome = document.querySelector('#projeto .documento') ? 'projeto' : 'fotos';
     for (const b of abas) {
       b.setAttribute('aria-selected', b.dataset.aba === nome);
       $(b.dataset.aba).hidden = b.dataset.aba !== nome;
@@ -154,14 +300,190 @@
   addEventListener('hashchange', () => abrir(location.hash.slice(1)));
   abrir(location.hash.slice(1));
 
-  // aba Ambiente: três jeitos de montar o ambiente
+  // aba Configurações: copiar comandos
+  document.querySelectorAll('[data-copiar]').forEach(b => b.addEventListener('click', async () => {
+    const codigo = b.parentElement.querySelector('code');
+    try { await navigator.clipboard.writeText(codigo.textContent); b.textContent = 'Copiado'; }
+    catch { getSelection().selectAllChildren(codigo); b.textContent = 'Use Ctrl+C'; }
+    setTimeout(() => { b.textContent = 'Copiar'; }, 2000);
+  }));
+
+  // três jeitos de montar o ambiente
   const formas = [...document.querySelectorAll('#ambiente [data-forma]')];
   formas.forEach(b => b.addEventListener('click', () => {
     for (const x of formas) x.setAttribute('aria-pressed', String(x === b));
     for (const p of document.querySelectorAll('#ambiente [data-painel]')) p.hidden = p.dataset.painel !== b.dataset.forma;
   }));
 
-  const imagens = [...document.querySelectorAll('figure img')];
+  // o documento do projeto reaproveita as imagens da aba Fotos, para não embutir duas vezes
+  const imagens = [...document.querySelectorAll('#fotos figure img')];
+  document.querySelectorAll('#projeto img[data-ref]').forEach(x => {
+    const achada = imagens.find(i => i.dataset.nome.replace(/\.[a-z]+$/, '') === x.dataset.ref);
+    if (achada) x.src = achada.src; else x.remove();
+  });
+  // aba Projeto: no site é uma página corrida com sumário; para o PDF, as folhas
+  const documento = document.querySelector('#projeto .documento');
+  if (documento) {
+    const barra = document.querySelector('#projeto .barra-doc'), corpo = document.querySelector('#projeto .corpo-doc');
+    const modo = web => {
+      documento.classList.toggle('web', web);
+      corpo.classList.toggle('folhas', !web);
+      barra.classList.toggle('folhas', !web);
+    };
+    const imprimir = async () => {
+      await Promise.all([...documento.querySelectorAll('img')].map(i => i.decode().catch(() => {})));
+      print();
+    };
+    $('exportar-pdf').onclick = () => { modo(false); scrollTo(0, 0); };
+    $('baixar-pdf').onclick = imprimir;
+    $('voltar-web').onclick = () => { modo(true); scrollTo(0, 0); };
+    let voltar = false;
+    addEventListener('beforeprint', () => { voltar = documento.classList.contains('web'); modo(false); });
+    addEventListener('afterprint', () => { if (voltar) modo(true); });
+    const lista = document.querySelector('#projeto .sumario-web');
+    const itens = [...documento.querySelectorAll('.folha[data-sec]')].map(secao => {
+      const b = criarBotao(secao.dataset.sec, () => secao.scrollIntoView({ behavior: 'smooth' }));
+      lista.append(b);
+      return [secao, b];
+    });
+    const marcar = () => {
+      let atualSec = itens[0];
+      for (const item of itens) if (item[0].getBoundingClientRect().top < 160) atualSec = item;
+      for (const [, b] of itens) b.classList.toggle('aqui', b === atualSec?.[1]);
+    };
+    addEventListener('scroll', marcar, { passive: true });
+    marcar();
+  }
+  function criarBotao(texto, acao) {
+    return Object.assign(document.createElement('button'), { type: 'button', textContent: texto, onclick: acao });
+  }
+
+  // circulação de ar: com ou sem os aparelhos
+  document.getElementById('ar-com')?.addEventListener('change', ev => {
+    for (const g of document.querySelectorAll('#ambientes g.ar'))
+      g.setAttribute('display', g.classList.contains(ev.target.checked ? 'ar-com' : 'ar-sem') ? 'inline' : 'none');
+  });
+  // custo de energia: a conta é refeita quando a tarifa muda
+  (() => {
+    const fonte = document.getElementById('energia-dados');
+    if (!fonte) return;
+    const { itens, tomadas, tarifa, bandeiras, casa, agua, niveis, cenarios } = JSON.parse(fonte.textContent), alvo = document.getElementById('energia');
+    const no = (tag, atributos = {}, ...filhos) => { const n = Object.assign(document.createElement(tag), atributos); n.append(...filhos); return n; };
+    const num = (v, casas = 1) => v.toLocaleString('pt-BR', { minimumFractionDigits: casas, maximumFractionDigits: casas });
+    const reais = v => 'R$ ' + num(v, 2);
+    const tabela = (classe, titulos, linhas) => no('table', { className: classe },
+      no('thead', {}, no('tr', {}, ...titulos.map(t => no('th', { textContent: t })))), no('tbody', {}, ...linhas));
+    const celulas = valores => valores.map(v => no('td', { textContent: v }));
+    const kwh = no('input', { id: 'tarifa-kwh', inputMode: 'decimal', value: num(tarifa.kwh, 2) });
+    const impostos = no('input', { id: 'tarifa-impostos', inputMode: 'decimal', value: num(tarifa.impostos, 0) });
+    const conta = no('div');
+    const calcular = () => {
+      const preco = Number(kwh.value.replace(',', '.')) || 0, imp = Math.min(Number(impostos.value.replace(',', '.')) || 0, 60) / 100;
+      atualizarLinhas();
+      const total = itens.reduce((s, x) => s + consumoDe(x), 0);
+      const grupos = {};
+      for (const x of itens) grupos[x.grupo] = (grupos[x.grupo] || 0) + consumoDe(x);
+      conta.replaceChildren(
+        no('div', { className: 'totais-energia' },
+          no('div', {}, 'Consumo estimado', no('b', { textContent: num(total) + ' kWh/mês' })),
+          no('div', {}, 'Conta estimada', no('b', { textContent: reais(total * preco) }), 'por mês, bandeira verde'),
+          no('div', {}, 'Em um ano', no('b', { textContent: reais(total * preco * 12) })),
+          ...Object.entries(grupos).map(([g, v]) => no('div', {}, g, no('b', { textContent: reais(v * preco) }), num(v) + ' kWh'))),
+        no('h3', { textContent: 'Água do banho' }),
+        no('p', { textContent: agua.gas
+          ? `Aquecedor a ${agua.gas}: cerca de ${num(agua.quantidade)} ${agua.unidade} por mês, ${reais(agua.custo)} (a ${reais(agua.preco)} por ${agua.unidade}). Com chuveiro elétrico seriam ${reais(agua.eletrico_kwh * preco)} a mais na conta de luz.`
+          : `Chuveiro elétrico: cerca de ${num(agua.eletrico_kwh)} kWh por mês, ${reais(agua.eletrico_kwh * preco)}, já incluídos na conta acima.` }),
+        no('h3', { textContent: 'Gastar mais na compra ou na conta de luz?' }),
+        tabela('cenarios', ['Aparelhos', 'Compra (estimativa)', 'Conta do mês', 'Compra + 5 anos de luz'], cenarios.map((c, i) => no('tr', {},
+          ...celulas([c.nome + (i === casa.nivel ? ' (escolhido)' : ''), reais(c.compra), reais(c.kwh * preco), reais(c.compra + c.kwh * preco * 60)])))),
+        no('p', { className: 'nota', textContent: 'Potências e preços por nível são estimativas, não cotações. A compra soma os aparelhos sem produto escolhido; luminárias ficam de fora.' }),
+        no('h3', { textContent: 'Por bandeira tarifária' }),
+        tabela('bandeiras', ['Bandeira', 'Acréscimo por 100 kWh', 'Conta do mês'], bandeiras.map(b => no('tr', {},
+          ...celulas([b.nome, reais(b.valor * 100 / (1 - imp)), reais(total * (preco + b.valor / (1 - imp)))])))));
+    };
+    let local = false;                          // a página local avisa; aí os campos viram editáveis
+    const precoAtual = () => Number(kwh.value.replace(',', '.')) || 0;
+    const lerNumero = v => Number(String(v).replace(',', '.')) || 0;
+    const horasMes = x => (x.horas_util * x.dias_util + x.horas_fds * x.dias_fds) * 4.345;
+    const consumoDe = x => x.do_rotulo && !x.mudou ? x.kwh_mes : x.potencia_w * x.fator * horasMes(x) * x.quantidade / 1000;
+    const campo = (x, chave, max, rotulo) => {
+      if (!local) return no('span', { textContent: num(x[chave], x[chave] % 1 ? 1 : 0) });
+      const i = no('input', { type: 'number', min: '0', max: String(max), step: 'any', value: x[chave], className: 'uso' });
+      i.dataset.campo = chave; i.setAttribute('aria-label', rotulo + ' de ' + x.nome);
+      return i;
+    };
+    const periodo = (x, horas, dias, max, quando) => no('td', { className: 'periodo' },
+      campo(x, horas, 24, 'Horas por dia ' + quando), ' h × ', campo(x, dias, max, 'Dias ' + quando), ' d');
+    const linhaDe = x => {
+      const nivel = no('td', {});
+      if (local && x.faixa_w) {
+        const s = no('select', {}, no('option', { value: '', textContent: 'Da casa' }),
+          ...niveis.map((n, i) => no('option', { value: String(i), textContent: n })));
+        s.value = x.nivel_proprio == null ? '' : String(x.nivel_proprio);
+        s.dataset.campo = 'nivel'; s.setAttribute('aria-label', 'Nível de ' + x.nome);
+        nivel.append(s);
+      } else nivel.textContent = x.origem === 'estimativa' && x.faixa_w ? niveis[x.nivel] : x.origem;
+      const linha = no('tr', {},
+        no('td', {}, no('b', { textContent: x.nome + (x.quantidade > 1 ? ` (${x.quantidade})` : '') }), no('small', { textContent: x.comodo || '' })),
+        nivel, no('td', {}, campo(x, 'potencia_w', 20000, 'Potência'), ' W'),
+        periodo(x, 'horas_util', 'dias_util', 5, 'de segunda a sexta'), periodo(x, 'horas_fds', 'dias_fds', 2, 'no fim de semana'),
+        no('td', { className: 'kwh' }), no('td', { className: 'custo' }));
+      if (local) linha.append(no('td', {}, no('button', { type: 'button', className: 'botao mais', textContent: '⋯', title: 'Tomada, produto ou tirar da conta' })));
+      linha.dataset.chave = x.chave;
+      return linha;
+    };
+    const montarTabela = () => tabela('consumo', ['Aparelho', 'Nível', 'Potência', 'Segunda a sexta', 'Sábado e domingo', 'kWh/mês', 'Por mês', ...(local ? [''] : [])], itens.map(linhaDe));
+    let aparelhos = montarTabela();
+    const rolagem = no('div', { className: 'rolagem' }, aparelhos);
+    const atualizarLinhas = () => {
+      for (const l of aparelhos.tBodies[0].rows) {
+        const x = itens.find(i => i.chave === l.dataset.chave), v = consumoDe(x);
+        l.querySelector('.kwh').textContent = num(v);
+        l.querySelector('.custo').textContent = reais(v * precoAtual());
+      }
+    };
+    rolagem.addEventListener('input', ev => {
+      const c = ev.target.dataset.campo, linha = ev.target.closest('tr');
+      if (!c) return;
+      const x = itens.find(i => i.chave === linha.dataset.chave);
+      if (c === 'nivel') {
+        x.nivel_proprio = ev.target.value === '' ? null : Number(ev.target.value);
+        x.nivel = x.nivel_proprio ?? casa.nivel;
+        x.potencia_w = x.faixa_w[x.nivel];
+        linha.querySelector('[data-campo=potencia_w]').value = x.potencia_w;
+      } else x[c] = lerNumero(ev.target.value);
+      x.mudou = true;
+      (x.mudados ||= new Set()).add(c);
+      x.kwh_mes = consumoDe(x);
+      calcular();
+    });
+    const ligadas = tomadas.filter(t => t.ligados.length);
+    alvo.replaceChildren(
+      no('div', { className: 'topo-energia' }, no('p', {}, `Conta para ${casa.pessoas} ${casa.pessoas > 1 ? 'pessoas' : 'pessoa'}, com a casa vazia ${num(casa.fora, 0)} h por dia, banho de ${num(casa.banho, 0)} min e aparelhos de nível ${niveis[casa.nivel].toLowerCase()}.`)),
+      no('div', { className: 'tarifa' }, no('label', {}, 'Preço do kWh com impostos (R$) ', kwh), no('label', {}, 'Impostos na conta (%) ', impostos)),
+      no('p', { className: 'nota', textContent: 'O preço inicial é uma estimativa para São Paulo: confira o da sua conta. Os acréscimos das bandeiras são os da ANEEL, antes dos impostos; veja a bandeira do mês no site da agência.' }),
+      conta,
+      no('h3', { textContent: 'Aparelho por aparelho' }),
+      no('p', { className: 'nota', textContent: 'Em cada período: horas ligado por dia × quantos dias. Segunda a sexta vai até 5 dias; fim de semana, até 2.' }),
+      no('div', {}, rolagem, no('div', { className: 'barra-tabela' })),
+      no('h3', { textContent: 'Carga por tomada' }),
+      ligadas.length ? tabela('', ['Cômodo', 'Tomada', 'Ligados nela', 'Potência somada', 'A tomada aguenta'], ligadas.map(t => no('tr', {},
+        ...celulas([t.comodo, t.descricao || '—', t.ligados.join(', '), num(t.watts, 0) + ' W']),
+        no('td', { className: t.cabe_w && t.watts > t.cabe_w ? 'alto' : '', textContent: t.cabe_w ? num(t.cabe_w, 0) + ' W' + (t.watts > t.cabe_w ? ' · acima do limite' : '') : 'informe tensão e corrente' }))))
+        : no('p', { className: 'nota', textContent: 'Nenhum aparelho ligado a uma tomada ainda.' }));
+    kwh.oninput = impostos.oninput = calcular;
+    alvo.addEventListener('modo-local', () => { local = true; const nova = montarTabela(); aparelhos.replaceWith(nova); aparelhos = nova; calcular(); });
+    calcular();
+  })();
+  const planos = [...document.querySelectorAll('#ambientes [data-plano]')];
+  function verPlano(nome) {
+    if (!planos.some(b => b.dataset.plano === nome)) nome = planos[0]?.dataset.plano;
+    for (const b of planos) b.setAttribute('aria-pressed', String(b.dataset.plano === nome));
+    for (const p of document.querySelectorAll('#ambientes [data-painel-plano]')) p.hidden = p.dataset.painelPlano !== nome;
+    sessionStorage.setItem('plano', nome || '');
+  }
+  planos.forEach(b => b.addEventListener('click', () => verPlano(b.dataset.plano)));
+  verPlano(sessionStorage.getItem('plano'));
   let atual = 0;
   function mostrar(i) {
     atual = (i + imagens.length) % imagens.length;

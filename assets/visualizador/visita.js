@@ -50,7 +50,7 @@ orbita.maxPolarAngle = Math.PI * 0.49;
 
 const pessoa = { x: 0, z: 0, giro: 0, inclina: -0.08, altura: 1.6 };
 let modo = 'visita', modelo = null;      // modelo = {grupo, terreno, portas, teto, caixa, comodos, mapa}
-const orcamento = orcamentoNa3d({ camada: $('#marcas'), chave: $('#orc'), rotuloDaChave: $('#l-orc'), tela, token: TOKEN });
+const orcamento = orcamentoNa3d({ camada: $('#marcas'), menu: $('#pontos'), tela, token: TOKEN });
 
 // ------------------------------------------------------------------ materiais
 const materiais = fetch('./materiais.json').then(r => r.json());

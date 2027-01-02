@@ -47,6 +47,17 @@
   }
   .painel, #toque { z-index: 2; }
   #inicio { z-index: 4; }
+  #pontos { position: relative; }
+  #pontos summary { list-style: none; cursor: pointer; user-select: none; }
+  #pontos summary::after { content: " ▾"; }
+  #pontos fieldset { position: fixed; z-index: 5; margin-top: 8px; display: grid; gap: 7px; padding: 10px 12px; border: 1px solid #4a4f58;
+    border-radius: 8px; background: #181a1e; min-width: 250px; }
+  #pontos legend { float: left; width: 100%; font-weight: 700; color: #eee; }
+  #pontos fieldset hr { border: 0; border-top: 1px solid #3a3e45; width: 100%; }
+  #pontos label:has(:disabled) { opacity: .45; }
+  #marcas .marca.eletrica { background: #1f5c85; }
+  #marcas .marca.iluminacao { background: #f2c14e; color: #161513; border-color: #161513; }
+  #marcas .marca.climatizacao { background: #2f7a5a; }
   #marcas { position: fixed; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; }
   #marcas .marca { position: absolute; left: 0; top: 0; pointer-events: auto; padding: 2px 7px; font-weight: 700; font-size: 13px;
     background: #161513; color: #fff; border: 1.5px solid #fff; border-radius: 6px; }
@@ -93,7 +104,18 @@
   <label class="so-visita extra"><input id="colisao" type="checkbox" checked> Colisão</label>
   <label class="so-geral" hidden>Cortar paredes <input id="corte" type="range" min="0.4" max="3" step="0.05" value="3"><span id="corte-v">inteiras</span></label>
   <label><input id="leve" type="checkbox"> Modo leve</label>
-  <label id="l-orc" class="botao" hidden><input id="orc" type="checkbox"> Mostrar orçamento</label>
+  <details id="pontos" hidden>
+    <summary class="botao" id="pontos-resumo">Pontos</summary>
+    <fieldset class="painel">
+      <legend>Mostrar na planta</legend>
+      <label><input type="checkbox" value="nenhum"> Não mostrar nenhum ponto</label>
+      <hr>
+      <label><input type="checkbox" value="orcamento" checked> Pontos do orçamento</label>
+      <label><input type="checkbox" value="eletrica"> Pontos de elétrica</label>
+      <label><input type="checkbox" value="iluminacao"> Pontos de iluminação</label>
+      <label><input type="checkbox" value="climatizacao"> Pontos de climatização</label>
+    </fieldset>
+  </details>
   <button id="b-ajuda">Ajuda</button>
   <label class="botao envio" hidden>Abrir outro<input class="arquivo" type="file" accept=".sc,.glb,.json" multiple hidden></label>
 </div>

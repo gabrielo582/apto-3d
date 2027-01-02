@@ -1,4 +1,6 @@
-// Orçamento dentro da visita 3D: marcadores (P01...) sobre os móveis e um cartão com os itens de cada um.
+// Pontos dentro da visita 3D, em camadas que a pessoa escolhe: orçamento (P01...) sobre os móveis, e os planos de
+// elétrica (E), iluminação (L) e climatização (C). Cada marcador abre um cartão.
+// Os planos vêm de ./planos (o mesmo da aba Ambientes); a edição deles é nessa aba.
 // É só uma camada da página: o modelo 3D não é alterado.
 // Dados: ./orcamento (lugar das peças e, de cada item, só nome, quantidade e valor, o mesmo do site público).
 // No computador da pessoa, ../api/orcamento acrescenta produtos, lojas, preços e datas.
@@ -6,6 +8,26 @@ import * as THREE from 'three';
 
 const ALTURA_SEM_DESENHO = 1.0;      // ponto marcado pela pessoa, ainda sem móvel
 const ALCANCE = 9;                   // metros: mais longe que isso o marcador some na visita
+const LETRA = { eletrica: 'E', iluminacao: 'L', climatizacao: 'C' };
+const PLANO = { eletrica: 'Elétrica', iluminacao: 'Iluminação', climatizacao: 'Climatização' };
+const metros = v => v.toFixed(2).replace('.', ',') + ' m';
+
+const lerPlanos = () => fetch('./planos').then(r => r.ok ? r.json() : {}).catch(() => ({}));
+
+// o que o cartão de um ponto de instalação mostra
+function fichaDoPonto(p, tipos) {
+  const nome = tipos[p.plano]?.[p.tipo]?.[0] || p.tipo;
+  const energia = p.plano === 'eletrica' && ['tomada', 'chuveiro', 'quadro'].includes(p.tipo);
+  return [nome, [
+    p.comodo,
+    p.altura == null ? 'no teto' : p.altura === 0 ? 'no chão' : 'a ' + metros(p.altura) + ' do piso',
+    p.quantidade > 1 ? p.quantidade + ' unidades' : '',
+    energia ? (p.tensao_v ? p.tensao_v + ' V' : 'tensão a confirmar') : '',
+    p.tipo === 'tomada' ? (p.corrente_a ? p.corrente_a + ' A' : 'corrente a confirmar') : '',
+    p.potencia_w ? p.potencia_w + ' W' : '', p.fluxo_lm ? p.fluxo_lm + ' lm' : '',
+    p.temperatura_k ? p.temperatura_k + ' K' : '', p.comando ? 'comando: ' + p.comando : '',
+    p.situacao === 'existente' ? 'já vem no imóvel' : 'novo'].filter(Boolean), p.descricao];
+}
 
 function criar(tag, atributos = {}, ...filhos) {
   const n = Object.assign(document.createElement(tag), atributos);
@@ -51,7 +73,9 @@ function produto(p) {
       : [criar('div', {}, criar('small', { textContent: 'sem preço' }))]));
 }
 
-export function orcamentoNa3d({ camada, chave, rotuloDaChave, tela, token }) {
+export function orcamentoNa3d({ camada, menu, tela, token }) {
+  const caixas = [...menu.querySelectorAll('input')], nenhum = caixas.find(c => c.value === 'nenhum');
+  const escolhidas = () => nenhum.checked ? [] : caixas.filter(c => c.checked && c !== nenhum && !c.disabled).map(c => c.value);
   let dados = null, marcas = [], ligado = false, aberto = null, destaque = null, modelo = null, cartao = null;
   const raio = new THREE.Ray(), alvo = new THREE.Vector3(), tmp = new THREE.Vector3(), batida = new THREE.Vector3();
 
@@ -75,7 +99,13 @@ export function orcamentoNa3d({ camada, chave, rotuloDaChave, tela, token }) {
     if (!destaque) return;
     destaque.visible = !!m && ligado;
     if (!m) return;
-    const [x, y, w, d, z] = m.pos, alto = Math.max(z, 0.03);
+    const [x, y, w, d, z] = m.pos;
+    if (m.ponto) {
+      destaque.position.set(x, alturaDe(m), -y);
+      destaque.scale.set(0.16, 0.16, 0.16);
+      return;
+    }
+    const alto = Math.max(z, 0.03);
     destaque.position.set(x + w / 2, alto / 2, -(y + d / 2));
     destaque.scale.set(w + 0.02, alto + 0.01, d + 0.02);
   }
@@ -154,16 +184,40 @@ export function orcamentoNa3d({ camada, chave, rotuloDaChave, tela, token }) {
     nome.focus();
   }
 
+  const alturaDe = m => m.ponto ? (m.ponto.altura ?? (modelo?.altura ?? 2.4) - 0.12)
+    : m.manual ? ALTURA_SEM_DESENHO : Math.min(m.pos[4], modelo.altura - 0.35) + 0.12;
+
+  function mostrarCartao(m) {
+    cartao.setAttribute('role', 'dialog');
+    document.body.append(cartao);
+    const r = m.botao.getBoundingClientRect(), c = cartao.getBoundingClientRect();
+    const direita = r.right + 12 + c.width < innerWidth;
+    cartao.style.left = Math.max(8, Math.min(direita ? r.right + 12 : r.left - c.width - 12, innerWidth - c.width - 8)) + 'px';
+    cartao.style.top = Math.max(60, Math.min(r.top - 30, innerHeight - c.height - 8)) + 'px';
+    realcar(m);
+  }
+
+  function cabecalho(codigo, titulo) {
+    const fechador = criar('button', { type: 'button', textContent: '×', onclick: () => { fechar(); tela.focus(); } });
+    fechador.setAttribute('aria-label', 'Fechar');
+    return criar('header', {}, criar('b', { textContent: codigo }), criar('span', { textContent: titulo }), fechador);
+  }
+
   function abrir(m) {
     fechar();
     aberto = m.codigo;
     m.botao.classList.add('ativo');
+    if (m.ponto) {
+      const [nome, linhas, descricao] = fichaDoPonto(m.ponto, dados.planos.tipos);
+      cartao = criar('div', { id: 'cartao3d', className: 'painel' }, cabecalho(m.codigo, PLANO[m.ponto.plano]),
+        criar('section', {}, criar('strong', { textContent: nome }), ...linhas.map(l => criar('div', { textContent: l })),
+          descricao ? criar('small', { textContent: descricao }) : null),
+        token ? criar('section', {}, criar('small', { textContent: 'Para editar, use a aba Ambientes.' })) : null);
+      return mostrarCartao(m);
+    }
     const itens = itensDe(m.codigo, dados);
-    const fechador = criar('button', { type: 'button', textContent: '×', onclick: () => { fechar(); tela.focus(); } });
-    fechador.setAttribute('aria-label', 'Fechar');
     cartao = criar('div', { id: 'cartao3d', className: 'painel' },
-      criar('header', {}, criar('b', { textContent: m.codigo }),
-        criar('span', { textContent: dados.publico[m.codigo].rotulo }), fechador),
+      cabecalho(m.codigo, dados.publico[m.codigo].rotulo),
       ...(itens.length ? itens.map(i => criar('section', {},
         criar('div', { textContent: i.nome }),
         criar('strong', { textContent: i.valor }),
@@ -179,32 +233,38 @@ export function orcamentoNa3d({ camada, chave, rotuloDaChave, tela, token }) {
     for (const tipo of ['keydown', 'keyup']) cartao.addEventListener(tipo, e => {
       if (e.key !== 'Escape') e.stopPropagation();
     });
-    cartao.setAttribute('role', 'dialog');
-    document.body.append(cartao);
-    const r = m.botao.getBoundingClientRect(), c = cartao.getBoundingClientRect();
-    const direita = r.right + 12 + c.width < innerWidth;
-    cartao.style.left = Math.max(8, Math.min(direita ? r.right + 12 : r.left - c.width - 12, innerWidth - c.width - 8)) + 'px';
-    cartao.style.top = Math.max(60, Math.min(r.top - 30, innerHeight - c.height - 8)) + 'px';
-    realcar(m);
+    mostrarCartao(m);
   }
 
-  async function ligar(sim) {
-    ligado = sim;
-    camada.hidden = !sim;
-    if (!sim) return fechar();
-    dados = await lerDados(token);                // de novo a cada vez: o orçamento pode ter mudado
+  function marcador(m, rotulo, classe) {
+    const botao = criar('button', { type: 'button', className: 'marca ' + classe, textContent: m.codigo, hidden: true });
+    botao.setAttribute('aria-label', `${m.codigo} · ${rotulo}`);
+    m.botao = botao;
+    botao.onclick = () => aberto === m.codigo ? fechar() : abrir(m);
+    botao.onpointerenter = botao.onfocus = () => realcar(m);
+    botao.onpointerleave = botao.onblur = () => realcar(null);
+    camada.append(botao);
+    marcas.push(m);
+  }
+
+  let pedido = 0;
+  async function mostrar() {
+    const quais = escolhidas(), vez = ++pedido;
+    ligado = quais.length > 0;
+    camada.hidden = !ligado;
+    if (!ligado) return limpar();
+    const [orcamento, planos] = await Promise.all([lerDados(token), lerPlanos()]);   // de novo a cada vez: pode ter mudado
+    if (vez !== pedido) return;                   // a pessoa já mudou a seleção
+    dados = { ...orcamento, planos };
     limpar();
-    for (const [codigo, p] of Object.entries(dados.publico)) {
-      if (!Array.isArray(p.pos)) continue;
-      const botao = criar('button', { type: 'button', className: 'marca', textContent: codigo, hidden: true });
-      botao.setAttribute('aria-label', `${codigo} · ${p.rotulo}`);
-      if (p.manual) botao.classList.add('pendente');
-      const m = { codigo, botao, pos: p.pos, manual: p.manual };
-      botao.onclick = () => aberto === codigo ? fechar() : abrir(m);
-      botao.onpointerenter = botao.onfocus = () => realcar(m);
-      botao.onpointerleave = botao.onblur = () => realcar(null);
-      camada.append(botao);
-      marcas.push(m);
+    if (quais.includes('orcamento')) for (const [codigo, p] of Object.entries(dados.publico))
+      if (Array.isArray(p.pos)) marcador({ codigo, pos: p.pos, manual: p.manual }, p.rotulo, p.manual ? 'pendente' : '');
+    for (const plano of Object.keys(LETRA)) {
+      if (!quais.includes(plano)) continue;
+      // a numeração é a mesma da tabela da aba Ambientes
+      (planos.pontos || []).filter(p => p.plano === plano).forEach((p, i) =>
+        marcador({ codigo: LETRA[plano] + (i + 1), pos: [p.x, p.y, 0, 0, 0], ponto: p },
+                 fichaDoPonto(p, planos.tipos)[0], plano));
     }
     destaque = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1),
       new THREE.MeshBasicMaterial({ color: '#ff9a00', transparent: true, opacity: 0.32, depthWrite: false }));
@@ -212,22 +272,43 @@ export function orcamentoNa3d({ camada, chave, rotuloDaChave, tela, token }) {
     modelo?.grupo.add(destaque);
   }
 
-  chave.onchange = () => { ligar(chave.checked); tela.focus(); };
-  addEventListener('keydown', e => { if (e.key === 'Escape') fechar(); });
+  function resumir() {
+    for (const c of caixas) if (c !== nenhum && nenhum.checked) c.checked = false;
+    for (const c of caixas) if (c !== nenhum) c.disabled = nenhum.checked || c.dataset.vazio === 'sim';
+    const nomes = { orcamento: 'Orçamento', ...PLANO }, quais = escolhidas();
+    menu.querySelector('summary').textContent = quais.length > 1 ? `Pontos: ${quais.length} camadas`
+      : 'Pontos: ' + (quais.length ? nomes[quais[0]] : 'nenhum');
+  }
+  for (const c of caixas) c.onchange = () => {
+    if (c !== nenhum && c.checked) nenhum.checked = false;
+    resumir();
+    mostrar();
+  };
+  addEventListener('keydown', e => { if (e.key === 'Escape') { fechar(); menu.open = false; } });
+  addEventListener('pointerdown', e => { if (menu.open && !menu.contains(e.target)) menu.open = false; });
 
   return {
     // um modelo foi aberto; doProjeto = é o do projeto, e não um arquivo escolhido pela pessoa
     async modelo(novo, doProjeto) {
       limpar();
-      chave.checked = ligado = false;
+      ligado = false;
       camada.hidden = true;
       modelo = novo;
-      rotuloDaChave.hidden = true;
+      menu.hidden = true;
       if (!doProjeto) return;
-      const { publico } = await lerDados('');
+      const [{ publico }, planos] = await Promise.all([lerDados(''), lerPlanos()]);
+      if (modelo !== novo) return;
       const lista = Object.values(publico);
-      rotuloDaChave.hidden = !(lista.some(p => Array.isArray(p.pos)) && lista.some(p => p.itens.length || p.manual));
-      if (!rotuloDaChave.hidden && modelo === novo) { chave.checked = true; await ligar(true); }   // já vem marcado
+      const tem = { orcamento: lista.some(p => Array.isArray(p.pos)) && lista.some(p => p.itens.length || p.manual) };
+      for (const plano of Object.keys(LETRA)) tem[plano] = (planos.pontos || []).some(p => p.plano === plano);
+      for (const c of caixas) if (c !== nenhum) {
+        c.dataset.vazio = tem[c.value] ? 'nao' : 'sim';
+        c.checked = c.value === 'orcamento' && tem.orcamento;          // o orçamento já vem marcado
+      }
+      nenhum.checked = false;
+      menu.hidden = !Object.values(tem).some(Boolean);
+      resumir();
+      await mostrar();
     },
     // a cada quadro: leva cada marcador para cima do seu móvel na tela
     quadro(camera, naVisita) {
@@ -235,9 +316,8 @@ export function orcamentoNa3d({ camada, chave, rotuloDaChave, tela, token }) {
       camera.updateMatrixWorld();
       const L = tela.clientWidth, A = tela.clientHeight, visiveis = [];
       for (const m of marcas) {
-        const [x, y, w, d, z] = m.pos;
-        const alto = m.manual ? ALTURA_SEM_DESENHO : Math.min(z, modelo.altura - 0.35) + 0.12;
-        alvo.set(x + w / 2, alto, -(y + d / 2));
+        const [x, y, w, d] = m.pos;
+        alvo.set(x + w / 2, alturaDe(m), -(y + d / 2));
         const distancia = camera.position.distanceTo(alvo);
         tmp.copy(alvo).project(camera);
         let ve = tmp.z < 1 && Math.abs(tmp.x) < 1.02 && Math.abs(tmp.y) < 1.02;

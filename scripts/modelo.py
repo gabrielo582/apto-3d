@@ -8,7 +8,8 @@ import json, platform, re, shutil, sys, traceback, zipfile
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 
-import banco, onboarding, pecas, quiz, seguranca
+import apresentacao
+import banco, instalacoes, onboarding, pecas, quiz, seguranca
 
 FORMATO = 1
 REPOSITORIO = "https://github.com/gabrielo582/apto-3d"
@@ -59,6 +60,16 @@ def exportar(saida, nome, lista=None, linhas=None, com_preferencias=True):
     projeto = banco.localizar(saida)[0]
     if (projeto / banco.NOME).is_file():
         with quiz.abrir(projeto) as con:
+            textos = apresentacao.ler(con, banco.localizar(saida)[1])
+            if textos:
+                dados["textos"] = textos
+            pontos = instalacoes.listar(con, banco.localizar(saida)[1])
+            if pontos:
+                dados["instalacoes"] = [{k: p[k] for k in instalacoes.CAMPOS} for p in pontos]
+            conforto = instalacoes.conforto(con, banco.localizar(saida)[1])
+            if conforto:
+                dados["conforto"] = [{k: c[k] for k in ("comodo", "temp_min", "temp_max", "funcionamento", "origem")}
+                                     for c in conforto.values()]
             if com_preferencias:
                 dados["preferencias"] = preferencias(con)
             lista_pecas = pecas.listar(con, banco.localizar(saida)[1])
@@ -277,6 +288,21 @@ def _importar(origem, nome, em, anotar):
             preferidas = gravar_preferencias(con, modelo.get("preferencias", []), anotar)
             itens = gravar_orcamento(con, "v1", modelo.get("orcamento", {}))
             gravar_pecas(con, "v1", modelo, anotar)
+            for p in list(modelo.get("instalacoes") or [])[:2000]:
+                try:
+                    instalacoes.gravar(con, "v1", {k: v for k, v in dict(p).items() if k != "id"})
+                except (ValueError, TypeError, KeyError) as erro:
+                    anotar(f"aviso: ponto de instalação ignorado: {erro}")
+            for c in list(modelo.get("conforto") or [])[:100]:
+                try:
+                    instalacoes.gravar_conforto(con, "v1", dict(c))
+                except (ValueError, TypeError) as erro:
+                    anotar(f"aviso: conforto de um cômodo ignorado: {erro}")
+            for chave, t in dict(modelo.get("textos") or {}).items():
+                try:
+                    apresentacao.gravar(con, "v1", {chave: t}, "ia")
+                except ValueError as erro:
+                    anotar(f"aviso: texto ignorado: {erro}")
     except BaseException:
         shutil.rmtree(pasta, ignore_errors=True)            # a pasta foi criada agora: nada da pessoa estava nela
         raise

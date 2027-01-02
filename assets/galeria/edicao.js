@@ -38,6 +38,7 @@
     const r = await fetch(caminho, { method: corpo ? 'POST' : 'GET', body: corpo && JSON.stringify(corpo),
                                      headers: { 'X-Token': token, 'Content-Type': 'application/json' } });
     const j = await r.json().catch(() => ({ erro: 'resposta ' + r.status }));
+    if (r.status === 403) throw new Error('o servidor foi religado: recarregue a página (F5)');
     if (!r.ok) throw new Error(j.erro || 'resposta ' + r.status);
     return j;
   }
@@ -90,7 +91,7 @@
   }
 
   /** secoes: [[título ou null, [campos]]]; montar(valores) devolve o pedido para a API */
-  function formulario({ titulo, explicacao, secoes, montar, rotulo = 'Salvar', sucesso }) {
+  function formulario({ titulo, explicacao, secoes, montar, rotulo = 'Salvar', sucesso, depois }) {
     const erro = el('div', { class: 'alert alert-error mt-3 hidden', role: 'alert' });
     const enviar = el('button', { class: 'btn btn-primary', type: 'submit' }, rotulo);
     const form = el('form', { class: 'mt-4', novalidate: true },
@@ -106,7 +107,7 @@
         const preenchido = new FormData(form);
         dados = await chamar('/api/acao', montar(Object.fromEntries(preenchido), preenchido));
         if (form.dataset.recarregar) return location.reload();
-        modal.close(); desenhar(); avisar(sucesso || 'Salvo.');
+        modal.close(); desenhar(); avisar(sucesso || 'Salvo.'); depois?.();
       } catch (e) {
         erro.textContent = e.message; erro.classList.remove('hidden');
       } finally { enviar.disabled = false; }
@@ -125,7 +126,7 @@
   function acompanhar(sobre) {
     let atual = document.querySelector('meta[name=versao]')?.content, aviso3d;
     if (!atual) return;
-    const ocupado = () => modal.open || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.shadowRoot?.activeElement?.tagName
+    const ocupado = () => modal.open || !!document.querySelector('#energia.sujo') || !!document.querySelector('.documento.editando') || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.shadowRoot?.activeElement?.tagName
                                                                        || document.activeElement?.tagName || '');
     const olhar = async () => {
       try {
@@ -141,7 +142,9 @@
             } else if (!ocupado()) return location.reload();
           }
         }
-      } catch { /* servidor desligado ou religando: tenta de novo */ }
+      } catch (e) {            // servidor desligado: tenta de novo. Religado (a chave mudou): recarrega, sem atrapalhar quem digita
+        if (e.message.includes('religado') && !ocupado()) return location.reload();
+      }
       setTimeout(olhar, 5000);
     };
     setTimeout(olhar, 5000);
@@ -169,21 +172,33 @@
     { nome: 'estoque', rotulo: 'Disponibilidade', inteiro: true, opcoes: [['', 'Disponível'], ['1', 'Sem estoque']] },
   ];
 
-  function formProduto(p, item) {
+  // para = { ponto, tipo, tecnicos, depois }: cadastro vindo de um ponto da aba Ambientes
+  function formProduto(p, item, para) {
     const novo = !p;
     const secoes = [['Produto', [
       { nome: 'nome', rotulo: 'Nome do produto', valor: p?.nome || '', obrigatorio: true, inteiro: true, ajuda: 'Modelo e medida ajudam a diferenciar.' },
-      { nome: 'tipo', rotulo: 'Tipo de produto', valor: p?.tipo || '', sugestoes: tipos(), ajuda: 'Ex.: Cadeira, Remo, Luminária.' },
+      { nome: 'tipo', rotulo: 'Tipo de produto', valor: p?.tipo || para?.tipo || '', sugestoes: tipos(), ajuda: 'Ex.: Cadeira, Remo, Luminária.' },
       { nome: 'obs', rotulo: 'Observações', tipo: 'area', valor: p?.obs || '', inteiro: true },
     ]]];
+    const tec = chave => p?.[chave] ?? para?.tecnicos?.[chave] ?? '';
+    secoes.push(['Dados técnicos (opcional): eletrodomésticos, máquinas, lâmpadas, ventiladores', [
+      { nome: 'potencia_w', rotulo: 'Potência (W)', valor: tec('potencia_w'), decimal: true },
+      { nome: 'temperatura_k', rotulo: 'Cor da luz (K)', valor: tec('temperatura_k'), decimal: true },
+      { nome: 'fluxo_lm', rotulo: 'Quantidade de luz (lúmens)', valor: tec('fluxo_lm'), decimal: true },
+      { nome: 'tensao_v', rotulo: 'Tensão', valor: tec('tensao_v'), opcoes: [['', 'Não informada'], ['127', '127 V (110)'], ['220', '220 V']] },
+      { nome: 'corrente_a', rotulo: 'Corrente', valor: tec('corrente_a'), opcoes: [['', 'Não informada'], ['10', '10 A'], ['20', '20 A'], ['32', '32 A']] },
+      { nome: 'consumo_kwh_mes', rotulo: 'Consumo (kWh por mês)', valor: tec('consumo_kwh_mes'), decimal: true, ajuda: 'Geladeira, lavadora e afins trazem no selo do Inmetro.' },
+    ]]);
     if (novo) secoes.push(['Primeiro preço (opcional)', camposPreco(false)]);
     formulario({
       titulo: novo ? 'Cadastrar produto' : 'Editar produto',
       explicacao: item ? `Vai para o catálogo e já fica vinculado a "${item.nome}".`
         : novo ? 'O produto entra no catálogo. Depois dá para vinculá-lo a uma ou mais subcategorias.'
                : 'A mudança vale em todas as subcategorias que usam este produto.',
-      secoes, rotulo: item ? 'Cadastrar e vincular' : 'Salvar produto', sucesso: 'Produto salvo.',
+      secoes, rotulo: item || para ? 'Cadastrar e vincular' : 'Salvar produto', sucesso: 'Produto salvo.', depois: para?.depois,
       montar: v => ({ acao: 'salvar_produto', produto: p ? p.id : null, item: item?.id ?? null, nome: v.nome, tipo: v.tipo, obs: v.obs,
+                      ponto: para?.ponto, potencia_w: v.potencia_w, fluxo_lm: v.fluxo_lm, temperatura_k: v.temperatura_k,
+                      tensao_v: v.tensao_v, corrente_a: v.corrente_a, consumo_kwh_mes: v.consumo_kwh_mes,
                       loja: v.loja || '', url: v.url || '', preco: v.preco ? numero(v.preco) : null, sem_estoque: v.preco ? v.estoque === '1' : null }),
     });
   }
@@ -448,7 +463,7 @@
   }
 
   // ---------------------------------------------------------------- mapa: móveis e eletrodomésticos no lugar deles
-  const NO_MAPA = ['moveis', 'eletrodomesticos'];
+  const NO_MAPA = ['moveis', 'eletrodomesticos', 'marcenaria'];
   const ativo = i => !i.removido && !i.fora_da_planta;
 
   const precoOferta = (p, o, unica) => el('li', { class: 'flex flex-wrap items-center gap-x-2 gap-y-1 py-1' },
@@ -592,6 +607,26 @@
     return secao;
   }
 
+  // compras que vêm dos pontos de luz, elétrica e clima com produto vinculado (já somadas nos totais)
+  function secaoDosAmbientes() {
+    const linhas = dados.ambientes || [];
+    if (!linhas.length) return null;
+    const nomeDe = chave => dados.categorias.find(c => c.chave === chave)?.nome || chave;
+    const total = lado => linhas.reduce((s, a) => s + (a[lado] || 0), 0);
+    return dobra('ambientes', 'collapse collapse-arrow border border-base-300 bg-base-200',
+      el('div', { class: 'flex flex-wrap items-center gap-2' },
+        el('span', { class: 'min-w-0 flex-1 text-base font-bold' }, 'Vindos da aba Ambientes'), selo(String(linhas.length)),
+        el('span', { class: 'font-semibold tabular-nums text-primary' }, faixa(total('total_min'), total('total_max')))),
+      [el('p', { class: 'mb-2 text-xs opacity-60' }, 'Produtos vinculados a pontos de luz, elétrica e climatização, já somados no total. '
+        + 'Para mudar ou tirar, use o ponto na aba Ambientes. Se houver uma linha parecida abaixo, remova-a para não contar duas vezes.'),
+       el('ul', { class: 'divide-y divide-base-300 rounded-box border border-base-300 bg-base-100' }, linhas.map(a =>
+         el('li', { class: 'flex flex-wrap items-center gap-2 p-3' },
+           el('div', { class: 'min-w-0 flex-1' }, el('div', { class: 'break-words font-medium' }, a.nome),
+             el('div', { class: 'text-xs opacity-60' }, [a.produto, `${qtdTexto(a.quantidade)} un`, 'entra em ' + nomeDe(a.categoria)].join(' · '))),
+           el('span', { class: 'font-semibold tabular-nums' }, a.total_min == null ? 'sem preço' : faixa(a.total_min, a.total_max))))),
+       el('div', { class: 'mt-2' }, botao('Abrir a aba Ambientes', () => { location.hash = '#ambientes'; location.reload(); }, 'btn btn-sm btn-ghost'))]);
+  }
+
   function telaOrcamento() {
     if (!dados.carregada) return [vazio('O orçamento começa com a lista tirada da planta, que ainda não ficou pronta. Por enquanto você '
       + 'pode cadastrar no catálogo os produtos que está considerando e, depois, ligá-los aos itens.',
@@ -611,6 +646,7 @@
           try { await chamar('/api/acao', { acao: 'regerar' }); location.reload(); } catch (e) { avisar(e.message, true); }
         }, 'btn btn-sm btn-ghost')),
       el('div', { class: 'flex flex-col gap-2' },
+        secaoDosAmbientes(),
         window.Mapa && dados.pecas.length ? secaoMapa() : null,
         dados.categorias.filter(c => !(window.Mapa && dados.pecas.length && NO_MAPA.includes(c.chave))).map(c => {
         const itens = dados.itens.filter(i => i.categoria === c.chave);
@@ -783,7 +819,7 @@
     const nav = document.querySelector('header nav'), main = document.querySelector('main');
     const botaoAba = el('button', { role: 'tab', type: 'button', 'data-aba': chave, 'aria-selected': 'false' }, titulo);
     const secao = el('section', { id: chave, role: 'tabpanel', hidden: true });
-    nav[noInicio ? 'prepend' : 'append'](botaoAba);
+    if (noInicio) nav.insertBefore(botaoAba, nav.querySelector('[data-aba=ambiente]')); else nav.append(botaoAba);
     main.append(secao);
     const abrir = () => {
       for (const s of main.querySelectorAll(':scope > section')) s.hidden = s !== secao;
@@ -938,11 +974,28 @@
     } catch (e) { situacao.textContent = ''; avisar('Não importei: ' + e.message, true); }
   }
 
+  // os comandos da aba com os caminhos deste computador
+  function preencherComandos(c) {
+    if (!c) return;
+    const separador = c.skill.includes('\\') ? '\\' : '/';
+    document.querySelectorAll('#ambiente code[data-modelo]').forEach(x => {
+      let texto = x.dataset.modelo.replace(/\{skill\}\/([\w/.]+)/g, (_, resto) => c.skill + separador + resto.replaceAll('/', separador))
+        .replace(/\{(skill|saida|projeto|descricao)\}/g, (_, chave) => c[chave]);
+      texto = texto.replace(/^python /, c.python + ' ');
+      x.textContent = c.docker ? 'docker exec apto3d ' + texto : texto;
+    });
+    const nota = document.getElementById('comandos-nota');
+    if (nota) nota.textContent = c.docker
+      ? 'Para rodar no terminal do seu computador, sem IA. Eles agem dentro do contêiner apto3d; ligar e desligar é com docker start e docker stop.'
+      : 'Para rodar no terminal, sem IA. Os caminhos já são os deste computador.';
+  }
+
   async function desenharImportar(pasta) {
     if (!caixaImportar) return;
     let info;
     try { info = await chamar('/api/acao', { acao: 'ver_ambiente', pasta }); }
     catch (e) { avisar(e.message, true); if (!pasta) return; return desenharImportar(); }
+    preencherComandos(info.comandos);
     const nome = el('input', { class: 'input w-full', id: 'nome-importado', value: 'modelo-importado', maxlength: '40' });
     const situacao = el('p', { class: 'text-sm opacity-70', role: 'status' });
     const escolher = el('input', { type: 'file', accept: '.zip', class: 'file-input w-full', 'aria-label': 'Escolher o projeto.zip' });
@@ -975,6 +1028,324 @@
               try { await chamar('/api/acao', { acao: 'abrir_projeto', caminho: p.caminho }); location.reload(); }
               catch (e) { avisar(e.message, true); }
             }, 'btn btn-sm'))))) : null].filter(Boolean));
+  }
+
+  // produtos do catálogo nos pontos de luz, elétrica e clima
+  const PALAVRAS = { plafon: ['plafon', 'lampada'], pendente: ['pendente', 'lampada'], spot: ['spot', 'lampada'], fita: ['fita'],
+    arandela: ['arandela', 'lampada'], abajur: ['abajur', 'lampada'], tomada: ['tomada'], interruptor: ['interruptor'],
+    chuveiro: ['chuveiro'], rede: ['tomada', 'rede', 'tv'], quadro: ['quadro', 'disjuntor'], ventilador: ['ventilador'],
+    ventilador_teto: ['ventilador'], climatizador: ['climatizador'], ar_split: ['ar condicionado', 'ar-condicionado', 'split'],
+    condensadora: ['condensadora'], exaustor: ['exaustor'] };
+  const FILTROS = { potencia_w: v => v + ' W', temperatura_k: v => v + ' K', tensao_v: v => v + ' V', corrente_a: v => v + ' A' };
+  // produto sem o campo preenchido: vale o que o nome diz ("Plafon LED 24W", "3000K", "127V")
+  const NO_NOME = { potencia_w: /(\d+(?:[.,]\d+)?)\s?w\b/i, temperatura_k: /\b(\d{4})\s?k\b/i, tensao_v: /\b(110|127|220)\s?v\b/i,
+    corrente_a: /\b(10|16|20|32)\s?a\b/ };
+  const valorDe = (p, k) => {
+    if (p[k] != null) return +p[k];
+    const achado = p.nome.match(NO_NOME[k]);
+    if (!achado) return null;
+    const v = +achado[1].replace(',', '.');
+    return k === 'tensao_v' && v === 110 ? 127 : v;
+  };
+  const tecnicoDe = p => Object.entries(FILTROS).filter(([k]) => p[k] != null).map(([k, f]) => f(p[k])).join(' · ');
+  const produtosDoPonto = id => (dados.pontos_produtos?.[id] || [])
+    .map(v => ({ ...v, dados: dados.produtos.find(p => p.id === v.produto) })).filter(v => v.dados);
+
+  // compatível: o nome ou o tipo cita o que o ponto é, e nenhum dado técnico preenchido contradiz o do ponto
+  function compativel(produto, ponto) {
+    const palavras = PALAVRAS[ponto.tipo] || [];
+    const texto = semAcento(produto.nome + ' ' + produto.tipo);
+    return (!palavras.length || palavras.some(w => new RegExp('\\b' + w).test(texto)))
+      && Object.keys(FILTROS).every(k => ponto[k] == null || valorDe(produto, k) == null || valorDe(produto, k) === +ponto[k]);
+  }
+
+  function buscarProdutoDoPonto(ponto, rotuloTipo, voltar) {
+    let filtrando = true;
+    const usados = new Set(produtosDoPonto(ponto.id).map(v => v.produto));
+    const livres = dados.produtos.filter(p => !usados.has(p.id));
+    const lista = el('ul', { class: 'mt-2 max-h-72 divide-y divide-base-300 overflow-y-auto rounded-box border border-base-300' });
+    const filtros = el('div', { class: 'mt-3 flex flex-wrap items-center gap-2' });
+    const contagem = el('p', { class: 'mt-1 text-xs opacity-60', 'aria-live': 'polite' });
+    const procurar = el('input', { class: 'input mt-3 w-full', type: 'search', autocomplete: 'off',
+      placeholder: 'Procurar por nome ou tipo', 'aria-label': 'Procurar no catálogo' });
+    const filtrar = () => {
+      const q = semAcento(procurar.value.trim()).split(/\s+/);
+      const achados = livres.filter(p => (!filtrando || compativel(p, ponto)) && q.every(w => semAcento(p.nome + ' ' + p.tipo).includes(w)));
+      filtros.replaceChildren(...(filtrando
+        ? [el('span', { class: 'text-xs opacity-60' }, 'Filtro:'), selo(rotuloTipo, 'badge badge-primary'),
+           ...Object.entries(FILTROS).filter(([k]) => ponto[k] != null).map(([k, f]) => selo(f(ponto[k]), 'badge badge-primary')),
+           botao('Limpar filtro', () => { filtrando = false; filtrar(); }, 'btn btn-xs')]
+        : [el('span', { class: 'text-xs opacity-60' }, 'Mostrando o catálogo inteiro.'),
+           botao('Voltar a filtrar', () => { filtrando = true; filtrar(); }, 'btn btn-xs')]));
+      contagem.textContent = `${achados.length} de ${livres.length} produtos`;
+      lista.replaceChildren(...(achados.length ? achados.map(p => el('li', { class: 'flex items-center gap-3 p-3' },
+        el('div', { class: 'min-w-0 flex-1' }, el('div', { class: 'break-words font-medium' }, p.nome),
+          el('div', { class: 'text-xs opacity-60' }, [p.tipo, tecnicoDe(p) || 'sem dados técnicos', precoDe(p)].filter(Boolean).join(' · '))),
+        botao('Vincular', async () => { await fazer({ acao: 'ligar_ponto', ponto: ponto.id, produto: p.id }, 'Produto vinculado.'); voltar(); },
+              'btn btn-sm btn-primary')))
+        : [el('li', { class: 'p-4 text-center opacity-60' }, filtrando ? 'Nenhum produto compatível. Limpe o filtro ou cadastre um.' : 'Nada com esse texto.')]));
+    };
+    procurar.oninput = filtrar;
+    filtrar();
+    const tecnicos = Object.fromEntries(Object.keys(FILTROS).concat('fluxo_lm').map(k => [k, ponto[k]]));
+    abrirModal('Vincular produto do catálogo', 'Vincule quantos quiser para comparar e marque o escolhido.', filtros, procurar, contagem, lista,
+      el('div', { class: 'modal-action justify-between' },
+        botao('Cadastrar produto novo', () => formProduto(null, null, { ponto: ponto.id, tipo: rotuloTipo, tecnicos, depois: voltar }), 'btn btn-outline'),
+        botao('Voltar', voltar, 'btn btn-ghost')));
+  }
+
+  function secaoDeProdutos(ponto, rotuloTipo, reabrir) {
+    const vinculados = produtosDoPonto(ponto.id);
+    const agir = async pedido => { await fazer(pedido); reabrir(); };
+    return el('section', { class: 'mt-4 border-t border-base-300 pt-3' },
+      el('h4', { class: 'font-semibold' }, 'Produtos para este ponto'),
+      ponto.situacao === 'existente' && el('p', { class: 'text-xs opacity-60' }, 'Este ponto já vem no imóvel: talvez não haja o que comprar.'),
+      vinculados.length ? el('ul', { class: 'mt-2 divide-y divide-base-300 rounded-box border border-base-300' },
+        vinculados.map(v => el('li', { class: 'flex flex-wrap items-center gap-2 p-2' },
+          el('div', { class: 'min-w-0 flex-1' }, el('div', { class: 'break-words font-medium' }, v.dados.nome),
+            el('div', { class: 'text-xs opacity-60' }, [tecnicoDe(v.dados), precoDe(v.dados)].filter(Boolean).join(' · '))),
+          v.escolhido ? selo('escolhido', 'badge badge-success')
+            : botao('Escolher', () => agir({ acao: 'escolher_ponto', ponto: ponto.id, produto: v.produto }), 'btn btn-xs'),
+          botao('Remover', () => agir({ acao: 'desligar_ponto', ponto: ponto.id, produto: v.produto }), 'btn btn-xs btn-ghost'))))
+        : el('p', { class: 'mt-1 text-sm opacity-60' }, 'Nenhum produto vinculado.'),
+      el('div', { class: 'mt-2' }, botao('Vincular produto', () => buscarProdutoDoPonto(ponto, rotuloTipo, reabrir), 'btn btn-sm btn-outline')));
+  }
+
+  // coluna "Produto" nas tabelas dos planos (só na página local: o site publicado não leva produtos)
+  function colunaDeProdutos() {
+    document.querySelectorAll('#ambientes table.pontos').forEach(tabela => {
+      tabela.querySelector('thead tr').querySelector('.col-produto') || tabela.querySelector('thead tr').append(el('th', { class: 'col-produto' }, 'Produto'));
+      tabela.querySelectorAll('tbody tr[data-id]').forEach(linha => {
+        const celula = linha.querySelector('.col-produto') || linha.appendChild(el('td', { class: 'col-produto' }));
+        const vinculados = produtosDoPonto(linha.dataset.id);
+        const escolhido = vinculados.find(v => v.escolhido) || vinculados[0];
+        celula.textContent = escolhido ? escolhido.dados.nome + (vinculados.length > 1 ? ` (+${vinculados.length - 1})` : '') : '—';
+      });
+    });
+  }
+
+  // custo de energia: clicar num aparelho ajusta uso, potência, tomada e produto
+  function editorDeEnergia() {
+    const fonte = document.getElementById('energia-dados');
+    if (!fonte) return;
+    const { itens, tomadas, tarifa, casa, niveis } = JSON.parse(fonte.textContent);
+    const painel = fonte.closest('[data-painel-plano]');
+    const enviar = async corpo => {
+      try { await chamar('/api/acao', corpo); location.hash = '#ambientes'; sessionStorage.plano = 'energia'; location.reload(); }
+      catch (e) { avisar(e.message, true); }
+    };
+    const nomeDaTomada = t => [t.comodo, t.descricao || 'tomada', t.tensao_v ? t.tensao_v + ' V' : '', t.corrente_a ? t.corrente_a + ' A' : ''].filter(Boolean).join(' · ');
+    const editar = x => formulario({
+      titulo: x ? x.nome : 'Acrescentar aparelho',
+      explicacao: x ? 'Nível, potência e tempo de uso se ajustam direto na tabela.' : 'Algo que gasta energia e não está na planta nem na lista. Depois, ajuste o uso na tabela.',
+      secoes: [[null, [
+        ...(x ? [] : [{ nome: 'nome', rotulo: 'Nome', obrigatorio: true, inteiro: true },
+                      { nome: 'potencia_w', rotulo: 'Potência (W)', valor: 100, decimal: true }]),
+        ...(x ? [{ nome: 'fator', rotulo: 'Fator de uso (0 a 1)', valor: x.fator, decimal: true, ajuda: 'Parte do tempo em potência cheia. Geladeira: 0,4.' }] : []),
+        { nome: 'ponto_id', rotulo: 'Tomada em que fica ligado', valor: x?.ponto_id ?? '', inteiro: true, opcoes: [['', 'Nenhuma ou não sei'], ...tomadas.map(t => [t.id, nomeDaTomada(t)])] },
+        { nome: 'produto_id', rotulo: 'Produto do catálogo', valor: x?.produto_id ?? '', inteiro: true, opcoes: [['', 'Nenhum (média de mercado)'], ...dados.produtos.map(p => [p.id, p.nome])] },
+      ]]],
+      rotulo: 'Salvar', sucesso: 'Consumo salvo.', depois: () => { sessionStorage.plano = 'energia'; location.reload(); },
+      montar: v => {
+        const consumo = { ponto_id: v.ponto_id, produto_id: v.produto_id };
+        if (!x) { consumo.nome = v.nome; consumo.potencia_w = v.potencia_w === '' ? '' : numero(v.potencia_w); }
+        else if (numero(v.fator) !== x.fator) consumo.fator = numero(v.fator);
+        return { acao: 'salvar_consumo', chave: x ? x.chave : 'extra:novo', consumo };
+      },
+    });
+    const acoes = painel.querySelector('.acoes-plano');
+    const b = (texto, fazer) => Object.assign(document.createElement('button'), { type: 'button', className: 'botao', textContent: texto, onclick: fazer });
+    const sobreACasa = () => formulario({
+      titulo: 'Sobre a casa', explicacao: 'Muda os tempos de uso de todos os aparelhos que você não ajustou um a um.',
+      secoes: [[null, [
+        { nome: 'pessoas', rotulo: 'Quantas pessoas moram', valor: casa.pessoas, decimal: true },
+        { nome: 'fora', rotulo: 'Horas por dia com a casa vazia', valor: casa.fora, decimal: true },
+        { nome: 'banho', rotulo: 'Minutos de banho por pessoa', valor: casa.banho, decimal: true },
+        { nome: 'nivel', rotulo: 'Nível dos aparelhos', valor: casa.nivel, opcoes: [[0, 'Econômicos: compra mais cara, gastam menos'], [1, 'Intermediários'], [2, 'Básicos: compra barata, gastam mais']], inteiro: true },
+        { nome: 'agua', rotulo: 'Água do chuveiro', valor: casa.agua, opcoes: [[0, 'Chuveiro elétrico'], [1, 'Aquecedor a gás encanado'], [2, 'Aquecedor a botijão (GLP)']] },
+        { nome: 'preco_gas', rotulo: 'Preço do gás (R$ por m³ ou kg)', valor: casa.preco_gas || '', decimal: true, ajuda: 'Vazio usa uma estimativa.' },
+      ]]],
+      rotulo: 'Refazer a conta', sucesso: 'Conta refeita.', depois: () => { sessionStorage.plano = 'energia'; location.reload(); },
+      montar: v => ({ acao: 'salvar_tarifa', tarifa: { pessoas: numero(v.pessoas), fora: numero(v.fora), banho: numero(v.banho),
+        nivel: v.nivel, agua: v.agua, preco_gas: v.preco_gas ? numero(v.preco_gas) : 0 } }),
+    });
+    // cada ação fica ao lado do que ela muda: a rotina no alto, a tarifa junto dos campos, os aparelhos junto da tabela
+    const alvo = painel.querySelector('#energia');
+    acoes.remove();
+    const mudancas = new Map();
+    alvo.dispatchEvent(new Event('modo-local'));
+    const configurar = b('⚙ Configurar casa', sobreACasa);
+    configurar.title = 'Pessoas, rotina, chuveiro e nível dos aparelhos';
+    alvo.querySelector('.topo-energia').append(configurar);
+    alvo.querySelector('.tarifa').append(b('Salvar tarifa', () => enviar({ acao: 'salvar_tarifa',
+      tarifa: { kwh: painel.querySelector('#tarifa-kwh').value, impostos: painel.querySelector('#tarifa-impostos').value } })));
+    const salvar = b('Salvar tempos de uso', () => enviar({ acao: 'salvar_consumos',
+      linhas: [...mudancas].map(([chave, consumo]) => ({ chave, consumo })) }));
+    salvar.className = 'botao forte';
+    salvar.disabled = true;
+    const estado = el('span', {}, 'Nenhuma mudança para salvar na tabela.');
+    alvo.querySelector('.barra-tabela').append(b('+ Acrescentar aparelho', () => editar(null)), el('span', {}, estado, salvar));
+    alvo.addEventListener('input', ev => {
+      const campo = ev.target.dataset.campo;
+      if (!campo) return;
+      const chave = ev.target.closest('tr').dataset.chave;
+      mudancas.set(chave, { ...mudancas.get(chave), [campo]: ev.target.value });
+      estado.textContent = mudancas.size === 1 ? '1 aparelho alterado, ainda não salvo.' : `${mudancas.size} aparelhos alterados, ainda não salvos.`;
+      alvo.classList.add('sujo');                 // segura o recarregamento automático até salvar
+      salvar.disabled = false;
+    });
+    alvo.addEventListener('click', ev => {
+      const botaoMais = ev.target.closest('button.mais');
+      if (!botaoMais) return;
+      const x = itens.find(i => i.chave === botaoMais.closest('tr').dataset.chave);
+      editar(x);
+      modal.querySelector('.modal-action').prepend(botao('Tirar da conta',
+        () => enviar({ acao: 'salvar_consumo', chave: x.chave, consumo: { removido: 1 } }), 'btn btn-ghost text-error'));
+    });
+  }
+
+  // aba Ambientes: clicar na planta cria um ponto; clicar num ponto (ou na linha) edita
+  function editorDePlanos() {
+    const fonte = document.getElementById('planos-dados');
+    if (!fonte) return;
+    const { tipos, pontos, conforto } = JSON.parse(fonte.textContent);
+    const enviar = async corpo => {
+      try { await chamar('/api/acao', corpo); location.hash = '#ambientes'; location.reload(); }
+      catch (e) { avisar(e.message, true); }
+    };
+    const janela = (plano, atual) => {
+      const campos = {};
+      const campo = (chave, titulo, entrada) => {
+        campos[chave] = entrada;
+        entrada.id = 'ponto-' + chave;
+        return el('label', { class: 'block', for: entrada.id }, el('span', { class: 'mb-1 block text-sm font-medium' }, titulo), entrada);
+      };
+      const escolha = (chave, opcoes) => {
+        const s = el('select', { class: 'select w-full' }, opcoes.map(([v, t]) => el('option', { value: v }, t)));
+        s.value = atual[chave] ?? opcoes[0][0];
+        return s;
+      };
+      const texto = (chave, extra = {}) => el('input', { class: 'input w-full', value: atual[chave] ?? '', ...extra });
+      const tipo = escolha('tipo', Object.entries(tipos[plano]).map(([k, v]) => [k, v[0]]));
+      tipo.onchange = () => { if (!atual.id && campos.altura) campos.altura.value = tipos[plano][tipo.value][1] ?? ''; };
+      const numero = { inputmode: 'decimal' };
+      const grade = [
+        campo('tipo', 'O que é', tipo),
+        campo('situacao', 'Situação', escolha('situacao', [['novo', 'Novo (vou fazer)'], ['existente', 'Já vem no imóvel']])),
+        campo('quantidade', 'Quantidade', texto('quantidade', { inputmode: 'numeric' })),
+        campo('altura', 'Altura do piso (m), vazio = teto', texto('altura', numero)),
+        campo('comprimento', 'Comprimento (m), para fita de LED', texto('comprimento', numero)),
+        campo('orientacao', 'Direção na planta', escolha('orientacao', [['h', 'Deitado'], ['v', 'Em pé']])),
+        campo('potencia_w', 'Potência (W)', texto('potencia_w', numero))];
+      if (plano === 'eletrica') grade.push(
+        campo('tensao_v', 'Tensão', escolha('tensao_v', [['', 'A confirmar'], ['127', '127 V (110)'], ['220', '220 V']])),
+        campo('corrente_a', 'Corrente que suporta', escolha('corrente_a', [['', 'A confirmar'], ['10', '10 A'], ['20', '20 A'], ['32', '32 A']])));
+      if (plano === 'iluminacao') grade.push(
+        campo('fluxo_lm', 'Quantidade de luz (lúmens)', texto('fluxo_lm', numero)),
+        campo('temperatura_k', 'Cor da luz (K): 2700 quente, 4000 neutra', texto('temperatura_k', numero)),
+        campo('comando', 'Interruptor que comanda', texto('comando')));
+      // comprimento e direção só servem para fita de LED e para o ar-condicionado
+      const so = () => {
+        const mostra = { comprimento: tipo.value === 'fita', orientacao: tipo.value === 'fita' || tipo.value === 'ar_split' };
+        for (const [chave, sim] of Object.entries(mostra)) campos[chave].parentElement.hidden = !sim;
+      };
+      tipo.addEventListener('change', so);
+      so();
+      grade.push(campo('descricao', 'Descrição', texto('descricao', { maxlength: '200' })));
+      if (atual.id) atual = { ...atual };
+      if (!atual.id) campos.altura.value = tipos[plano][tipo.value][1] ?? '';
+      modal.replaceChildren(el('div', { class: 'modal-box max-w-2xl' },
+        el('h3', { class: 'text-lg font-bold' }, atual.id ? 'Editar ponto' : 'Novo ponto'),
+        el('p', { class: 'mb-3 text-sm opacity-60' }, atual.id ? 'Para mudar de lugar, apague e clique no lugar novo.' : 'No lugar em que você clicou na planta.'),
+        el('div', { class: 'grid gap-3 sm:grid-cols-2' }, grade),
+        atual.id ? secaoDeProdutos(atual, tipos[plano][atual.tipo][0], () => { colunaDeProdutos(); janela(plano, atual); })
+          : el('p', { class: 'mt-3 text-sm opacity-60' }, 'Salve o ponto para vincular produtos a ele.'),
+        el('div', { class: 'modal-action' },
+          atual.id ? botao('Apagar', () => enviar({ acao: 'apagar_ponto_inst', id: atual.id }), 'btn btn-error btn-outline mr-auto') : null,
+          botao('Cancelar', () => modal.close(), 'btn'),
+          botao('Salvar', () => {
+            const ponto = { plano, ...Object.fromEntries(Object.entries(campos).map(([k, v]) => [k, v.value])) };
+            if (atual.id) ponto.id = atual.id; else { ponto.x = atual.x; ponto.y = atual.y; }
+            enviar({ acao: 'salvar_ponto_inst', ponto });
+          }, 'btn btn-primary'))));
+      modal.showModal();
+    };
+    const janelaConforto = comodo => {
+      const atual = conforto[comodo] || {};
+      const entrada = (id, extra = {}) => el('input', { id, class: 'input w-full', value: atual[id] ?? '', ...extra });
+      const rotulo = (titulo, campo, classe = 'block') => el('label', { class: classe, for: campo.id }, el('span', { class: 'mb-1 block text-sm font-medium' }, titulo), campo);
+      const min = entrada('temp_min', { inputmode: 'decimal' }), max = entrada('temp_max', { inputmode: 'decimal' });
+      const como = entrada('funcionamento', { maxlength: '300' });
+      modal.replaceChildren(el('div', { class: 'modal-box max-w-xl' },
+        el('h3', { class: 'text-lg font-bold' }, 'Conforto térmico: ' + comodo),
+        el('p', { class: 'mb-3 text-sm opacity-60' }, 'Deixe tudo vazio para apagar.'),
+        el('div', { class: 'grid gap-3 sm:grid-cols-2' },
+          rotulo('Temperatura mínima (°C)', min), rotulo('Temperatura máxima (°C)', max),
+          rotulo('Como vai refrescar', como, 'block sm:col-span-2')),
+        el('div', { class: 'modal-action' }, botao('Cancelar', () => modal.close(), 'btn'),
+          botao('Salvar', () => enviar({ acao: 'salvar_conforto', conforto: { comodo, temp_min: min.value, temp_max: max.value, funcionamento: como.value } }), 'btn btn-primary'))));
+      modal.showModal();
+    };
+    colunaDeProdutos();
+    document.querySelectorAll('#ambientes [data-painel-plano]').forEach(painel => {
+      const plano = painel.dataset.painelPlano, svg = painel.querySelector('svg.planta-inst'), acoes = painel.querySelector('.acoes-plano');
+      if (!svg) return;
+      const achar = id => pontos.find(p => String(p.id) === id);
+      acoes.append(el('p', { class: 'nota' }, 'Clique na planta para acrescentar um ponto, ou num ponto para editar.'));
+      if (!painel.querySelector('tr[data-id]') && plano !== 'climatizacao') {
+        const b = el('button', { type: 'button', class: 'botao forte' }, 'Sugerir pontos a partir da planta');
+        b.onclick = () => enviar({ acao: 'propor_instalacao', plano });
+        acoes.append(b);
+      }
+      if (plano === 'eletrica' && pontos.some(p => p.plano === 'eletrica' && p.tipo === 'tomada' && !p.tensao_v)) {
+        const linha = el('p', { class: 'nota' }, 'Tomadas sem tensão: preencher todas com ');
+        for (const volts of [127, 220]) {
+          const b = el('button', { type: 'button', class: 'botao' }, volts + ' V');
+          b.onclick = () => enviar({ acao: 'tensao_imovel', volts });
+          linha.append(b, ' ');
+        }
+        acoes.append(linha);
+      }
+      painel.querySelectorAll('tr[data-comodo]').forEach(l => { l.style.cursor = 'pointer'; l.onclick = () => janelaConforto(l.dataset.comodo); });
+      if (plano === 'climatizacao') acoes.append(el('p', { class: 'nota' }, 'Em "Conforto térmico", clique num cômodo para informar as temperaturas e como quer refrescar.'));
+      svg.style.cursor = 'crosshair';
+      svg.addEventListener('click', ev => {
+        const marcado = ev.target.closest('g.ponto');
+        if (marcado) return janela(plano, achar(marcado.dataset.id));
+        const p = new DOMPoint(ev.clientX, ev.clientY).matrixTransform(svg.getScreenCTM().inverse());
+        const { k, x0, y1, borda } = svg.dataset;
+        const x = +x0 + (p.x - borda) / k, y = +y1 - (p.y - borda) / k;
+        if (p.x >= +borda && p.y >= +borda) janela(plano, { x: +x.toFixed(2), y: +y.toFixed(2), quantidade: 1 });
+      });
+      painel.querySelectorAll('tr[data-id]').forEach(l => { l.style.cursor = 'pointer'; l.onclick = () => janela(plano, achar(l.dataset.id)); });
+    });
+  }
+
+  // aba Projeto: editar os textos na própria folha e salvar todos de uma vez
+  function editorDeTextos() {
+    const barra = document.querySelector('#projeto .barra-doc'), doc = document.querySelector('#projeto .documento');
+    if (!barra || !doc) return;
+    const antes = new Map();
+    const campos = () => [...doc.querySelectorAll('.livre[data-texto]')];
+    const editar = document.createElement('button'), cancelar = document.createElement('button');
+    Object.assign(editar, { type: 'button', className: 'botao', textContent: 'Editar textos' });
+    Object.assign(cancelar, { type: 'button', className: 'botao', textContent: 'Cancelar', hidden: true, onclick: () => location.reload() });
+    editar.onclick = async () => {
+      if (!doc.classList.contains('editando')) {
+        campos().forEach(c => { antes.set(c, c.innerText.trim()); c.contentEditable = 'plaintext-only'; });
+        doc.classList.add('editando');
+        editar.textContent = 'Salvar textos';
+        cancelar.hidden = false;
+        return;
+      }
+      const textos = {};
+      for (const c of campos()) if (c.innerText.trim() !== antes.get(c)) textos[c.dataset.texto] = c.innerText.trim();
+      if (!Object.keys(textos).length) return location.reload();
+      editar.disabled = true;
+      try { await chamar('/api/acao', { acao: 'salvar_textos', textos }); location.reload(); }
+      catch (e) { editar.disabled = false; avisar(e.message, true); }
+    };
+    barra.append(editar, cancelar);
   }
 
   function desenhar() {
@@ -1024,6 +1395,9 @@
       return caixa;
     };
     desenhar();
+    editorDeTextos();
+    editorDePlanos();
+    editorDeEnergia();
     acompanhar(sobre);
   } catch (e) {
     aba.prepend(el('p', { class: 'nota' }, 'Não consegui abrir a edição: ' + e.message));

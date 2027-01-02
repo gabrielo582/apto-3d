@@ -26,6 +26,9 @@ python ~/.claude/skills/planta-apartamento/iniciar.py apto-3d-projetos/meu-apto
 Se a 8765 já estiver ocupada, o sistema escolhe outra porta. O endereço certo é sempre o que aparece no terminal,
 na linha `Servidor em http://127.0.0.1:...`. No Docker, é a porta do `-p` (8765 no exemplo abaixo).
 
+
+Na aba **Projeto** fica o documento do imóvel, cômodo a cômodo, com sumário: plantas, fotos, medidas (também de cada porta e nicho), vista das paredes, planos de instalação, paleta de cores, lista por categoria e ordem de execução. Os textos são escritos pela IA e podem ser editados; o botão **Exportar PDF** abre as folhas para baixar. Na aba **Ambientes** ficam os planos de iluminação, elétrica e climatização: clique na planta para criar ou editar um ponto, e vincule nele os produtos do catálogo (a busca já vem filtrada pelo tipo, potência, tensão e corrente do ponto). O produto escolhido entra no orçamento e no total. A climatização mostra a circulação de ar com e sem os aparelhos, e **Custo de energia** estima o consumo de cada um, com tarifa editável e bandeiras. Na aba **3D**, o seletor **Pontos** mostra, juntos ou separados, os pontos do orçamento, de elétrica, de iluminação e de climatização.
+
 ## Telas do sistema
 
 Prints de um apartamento de exemplo. Os preços e a loja são inventados.
@@ -76,7 +79,7 @@ python ~/.claude/skills/planta-apartamento/scripts/render.py caminho/da/saida --
 
 \* Uma medição num computador com placa de vídeo; o seu tempo será outro.
 
-**Várias ao mesmo tempo.** O render começa com um processo e, a cada minuto, olha a memória, o processador e a placa de
+**Várias ao mesmo tempo.** O render começa com um processo e, a cada 30 segundos, olha a memória, o processador e a placa de
 vídeo: se houver folga, liga mais um (até 4; `--max 1` desliga isso). Se a memória chegar perto do fim, ele desliga o
 último e a foto volta para a fila. Onde a placa já está no limite, fica em um.
 
@@ -108,11 +111,11 @@ página consegue editar o projeto. Para outra porta, troque as duas juntas:
 `docker stop apto3d` desliga e `docker start apto3d` liga de novo.
 
 **Com uma IA:** um agente que rode comandos no seu computador trabalha no contêiner por `docker exec`, sem ser instalado
-dentro dele. A aba Ambiente da página traz o pedido pronto para copiar.
+dentro dele. A aba Configurações da página traz o pedido pronto para copiar.
 
 ## Importar um modelo
 
-Na aba **Ambiente** da página local: com IA (copie o pedido), manual (arraste o `projeto.zip`, ou deixe-o em
+Na aba **Configurações** da página local: com IA (copie o pedido), manual (arraste o `projeto.zip`, ou deixe-o em
 `apto-3d-projetos/importar/`) ou Docker. O modelo vira um projeto novo; o atual não muda.
 
 ## Desfazer e pontos no mapa
@@ -327,8 +330,8 @@ Para ver o projeto no navegador:
 python ~/.claude/skills/planta-apartamento/iniciar.py apto-3d-projetos/meu-apto
 ```
 
-A página abre em http://localhost:8765 e tem as abas **Preferências**, **Fotos**, **3D**, **Orçamento**, **Anexos**,
-**Ambiente** e **Histórico**.
+A página abre em http://localhost:8765 e tem as abas **Projeto**, **3D**, **Fotos**, **Ambientes**, **Orçamento**, **Anexos**,
+**Preferências**, **Configurações** e **Histórico**.
 
 O orçamento pode ser feito com móveis planejados ou, para gastar menos, com móveis prontos (`--modulares`).
 

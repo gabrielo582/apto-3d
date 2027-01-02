@@ -12,6 +12,7 @@ from pathlib import Path
 import api
 import ambiente
 import historico
+import registro
 import banco
 import galeria as paginas
 import levantamento
@@ -139,6 +140,11 @@ class Pedido(BaseHTTPRequestHandler):
         pass
 
     def cabecalho(self, status, tipo, tamanho, extra=()):
+        # tudo que não é 2xx vai para o log de erros, menos o "não encontrado"
+        if not 200 <= status < 300 and status != 404:
+            partes = [str(status), self.command, self.path.split("?", 1)[0], getattr(self, "acao_pedida", ""), getattr(self, "motivo", "")]
+            registro.erro(" ".join(p for p in partes if p))
+        self.motivo = self.acao_pedida = ""
         self.send_response(status)
         self.send_header("Content-Type", tipo)
         self.send_header("Content-Length", str(tamanho))
@@ -164,6 +170,8 @@ class Pedido(BaseHTTPRequestHandler):
         self.enviar(200, tipo or TIPOS[arq.suffix], arq.read_bytes(), (str(arq), arq.stat().st_mtime_ns))
 
     def em_json(self, status, dados):
+        if status >= 400 and isinstance(dados, dict):
+            self.motivo = "- " + str(dados.get("erro", ""))[:300]
         self.enviar(status, TIPOS[".json"], json.dumps(dados).encode())
 
     def nada(self, status=404):
@@ -229,6 +237,9 @@ class Pedido(BaseHTTPRequestHandler):
                 return                                              # página feita à mão: não é reescrita
             saida = self.galeria.parent
             fontes = [*saida.glob("planta_*.png"), *(saida / "fotos").glob("*.png"), *saida.glob("projeto.json")]
+            # depois de um git pull, a página antiga também é refeita com o modelo novo da skill
+            skill = Path(__file__).resolve().parent.parent
+            fontes += [skill / "assets" / "galeria" / "pagina.html", skill / "scripts" / "galeria.py"]
             nova = max((f.stat().st_mtime for f in fontes), default=0)
             # espera alguns segundos: a foto pode ainda estar sendo gravada
             if carregou or (nova > pagina.stat().st_mtime and nova != classe.falhou and agora - nova > ESPERA):
@@ -238,8 +249,10 @@ class Pedido(BaseHTTPRequestHandler):
                 except (Exception, SystemExit) as e:
                     classe.falhou = nova
                     print("não consegui atualizar a página:", e, flush=True)
+                    registro.erro(f"não consegui atualizar a página: {e}", com_pilha=True)
         except (Exception, SystemExit) as e:
             print("não consegui atualizar:", e, flush=True)
+            registro.erro(f"não consegui atualizar: {e}", com_pilha=True)
         finally:
             REGERAR.release()
 
@@ -289,7 +302,8 @@ class Pedido(BaseHTTPRequestHandler):
         """importação pela página: lista zips, importa e troca de projeto"""
         atual = api.ORCAMENTO[0]
         if pedido["acao"] == "ver_ambiente":
-            return {"projetos": ambiente.projetos(atual, INICIAL[0]), **ambiente.zips(atual, pedido.get("pasta"))}
+            return {"projetos": ambiente.projetos(atual, INICIAL[0]), **ambiente.zips(atual, pedido.get("pasta")),
+                    "comandos": ambiente.caminhos(atual, self.galeria.parent)}
         if pedido["acao"] == "abrir_projeto":
             alvo = next((p["caminho"] for p in ambiente.projetos(atual, INICIAL[0]) if p["caminho"] == pedido["caminho"]), None)
             if not alvo:
@@ -317,6 +331,7 @@ class Pedido(BaseHTTPRequestHandler):
         except (Exception, SystemExit) as e:
             self.close_connection = True
             print("falha na importação:", e, flush=True)
+            registro.erro(f"falha na importação: {e}", com_pilha=True)
             self.em_json(500, {"erro": str(e)[:300]})
 
     def acao(self):
@@ -326,6 +341,7 @@ class Pedido(BaseHTTPRequestHandler):
                 raise ValueError("pedido vazio ou grande demais")
             pedido = json.loads(self.rfile.read(tamanho).decode("utf-8"))
             nome, pasta, saida = pedido.get("acao"), api.ORCAMENTO[0], self.galeria.parent
+            self.acao_pedida = f"acao={str(nome)[:40]}"
             if nome in ("ver_ambiente", "abrir_projeto", "importar_da_pasta"):
                 with REGERAR:
                     return self.em_json(200, self.ambiente(pedido))
@@ -340,17 +356,22 @@ class Pedido(BaseHTTPRequestHandler):
             historico.tentar(pasta, "antes: " + api.ROTULOS.get(nome, "edição na página"))
             if nome in ("novo_ponto", "apagar_ponto"):
                 api.ponto(pedido, saida)
+            elif nome in api.INSTALACAO:
+                api.instalacao(pedido, saida)
             elif nome != "regerar":
                 api.agir(pedido)
-            if nome in ("regerar", "renomear", "novo_ponto", "apagar_ponto"):   # o que muda a página estática
+            if nome in ("regerar", "renomear", "novo_ponto", "apagar_ponto", "salvar_textos", *api.INSTALACAO):   # o que muda a página
                 with REGERAR:
                     self.refazer()
             historico.tentar(pasta, api.ROTULOS.get(nome, "edição na página"))
             self.em_json(200, api.estado())
         except (ValueError, KeyError, TypeError, AttributeError) as e:
             self.em_json(400, {"erro": str(e)})
+        except ConnectionError:              # a página recarregou antes da resposta: não é falha
+            self.close_connection = True
         except (Exception, SystemExit) as e:
             print("falha na edição:", e, flush=True)
+            registro.erro(f"falha na edição ({getattr(self, 'acao_pedida', '')}): {e}", com_pilha=True)
             self.em_json(500, {"erro": str(e)[:300]})
 
     def do_GET(self):
@@ -422,6 +443,10 @@ class Pedido(BaseHTTPRequestHandler):
             arq = self.galeria / "galeria.html" if self.galeria else None
             texto = paginas.pecas_da_pagina(arq.read_text(encoding="utf-8")) if arq and arq.is_file() else "{}"
             self.enviar(200, TIPOS[".json"], texto.encode("utf-8"))
+        elif resto == "planos":
+            arq = self.galeria / "galeria.html" if self.galeria else None
+            texto = paginas.planos_da_pagina(arq.read_text(encoding="utf-8")) if arq and arq.is_file() else "{}"
+            self.enviar(200, TIPOS[".json"], texto.encode("utf-8"))
         elif resto in FIXOS:
             self.arquivo(FIXOS[resto])
         elif resto.startswith("modelo/") and resto.endswith(".glb") and resto[7:-4] in MODELOS \
@@ -453,6 +478,7 @@ class Pedido(BaseHTTPRequestHandler):
             self.em_json(400, {"erro": str(e)})
         except (Exception, SystemExit) as e:
             print("falha na conversão:", e, flush=True)
+            registro.erro(f"falha na conversão: {e}", com_pilha=True)
             self.em_json(500, {"erro": f"não consegui converter: {str(e)[:300]}"})
 
 
@@ -464,6 +490,12 @@ class Servidor(ThreadingHTTPServer):
     # no Windows, True deixaria dois servidores na mesma porta; no Linux e no macOS só permite religar em seguida
     allow_reuse_address = os.name != "nt"
     daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        if isinstance(sys.exc_info()[1], ConnectionError):      # o navegador desistiu do pedido: não é falha
+            return
+        registro.erro("falha ao atender um pedido", com_pilha=True)
+        super().handle_error(request, client_address)
 
 
 def opcao(args, nome):
@@ -518,6 +550,7 @@ def main():
         Pedido.galeria = galeria
         if not publico:
             pasta, versao = banco.localizar(galeria.parent)
+            registro.em(pasta)
             try:
                 if (pasta / banco.NOME).is_file():
                     for feita in banco.atualizar(pasta):
@@ -529,6 +562,7 @@ def main():
                     historico.tentar(pasta, "página ligada")
             except (OSError, ValueError, KeyError, RuntimeError) as e:
                 print("edição do orçamento desligada:", e, flush=True)
+                registro.erro(f"edição do orçamento desligada (banco ou migration): {e}", com_pilha=True)
     if modelo:
         modelo = Path(modelo).resolve()
         projeto = modelo.parent / "projeto.json"

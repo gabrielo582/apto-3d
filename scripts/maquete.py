@@ -24,7 +24,7 @@ def iniciar(nome="Apartamento", pe_direito=2.40, altura_porta=2.10, cor_parede=P
     random.seed(7)
     P = {"nome": nome, "H": pe_direito, "HP": altura_porta, "cor_parede": cor_parede, "paredes": [], "vaos": [], "comodos": [],
          "paineis": [], "portas": [], "janelas": [], "fotos": [], "corpos": [], "commands": [], "cores": {},
-         "grupos": {}, "moveis": {}, "alturas": {}, "grupo": "Paredes", "n": 0, "tr": None,
+         "grupos": {}, "moveis": {}, "partes": {}, "alturas": {}, "grupo": "Paredes", "n": 0, "tr": None,
          "corte": float(os.environ.get("CORTE", 99))}
 
 
@@ -133,6 +133,11 @@ def movel(nome, x, y, larg, prof, frente="S", rotulo=None):
     P["moveis"][nome] = {"rotulo": base.upper() if rotulo is None else rotulo, "x": x, "y": y, "w": w, "d": d}
     P["grupo"] = nome
     return _em((x, y, larg, prof, frente))
+
+
+def parte(nome, larg, alt, prof, qtd=1):
+    """anota a medida de uma parte do móvel aberto (porta, nicho, tampo...) para o documento do projeto"""
+    P["partes"].setdefault(P["grupo"], []).append([nome, round(larg, 3), round(alt, 3), round(prof, 3), qtd])
 
 
 # ------------------------------------------------------------------ arquitetura
@@ -393,6 +398,10 @@ def cama(x, y, frente="S", larg=1.40, prof=1.90, rotulo="CAMA"):
             for py in (.05, prof - .11):
                 box(px, py, 0, px + .06, py + .06, .18, PRETO)
         box(0, 0, .18, larg, prof, .22, MADEIRA)
+        parte("Estrado", larg, .04, prof)
+        parte("Colchão", larg - .04, .22, prof - .08)
+        parte("Altura para sentar", larg, .44, prof)
+        parte("Cabeceira", larg, 1.0, .04)
         arred(.02, .02, .22, larg - .02, prof - .06, .44, ROUPA, .05)
         arred(0, 0, .30, larg, prof * .68, .48, LINHO, .045)
         arred(0, .18, .475, larg, .46, .50, MOSTARDA, .01)
@@ -420,6 +429,7 @@ def _portas_de_frente(larg, z0, z1, cor, puxador_z):
     w = larg / n
     for k in range(n):
         box(k * w + .004, 0, z0, (k + 1) * w - .004, .018, z1, cor)
+        parte("Porta de abrir", w - .008, z1 - z0, .018)
         px = k * w + (w - .045 if k % 2 == 0 else .033)
         box(px, -.012, puxador_z, px + .012, 0, puxador_z + .2, PRETO)
 
@@ -430,6 +440,8 @@ def armario(x, y, frente="S", larg=1.60, prof=.60, alt=None, cor=CASTANHO, rotul
     with movel(nome, x, y, larg, prof, frente, rotulo):
         box(0, .03, 0, larg, prof, .08, PRETO)
         box(0, .018, .08, larg, prof, alt, cor)
+        parte("Rodapé", larg, .08, prof - .03)
+        parte("Caixa interna", larg, alt - .08, prof - .018)
         _portas_de_frente(larg, .085, min(alt, 1.78) - .005, cor, .95)
         if alt > 1.85:
             _portas_de_frente(larg, 1.785, alt - .005, cor, 1.86)
@@ -442,6 +454,9 @@ def armario_correr(x, y, frente="S", larg=1.90, prof=.18, alt=None, cor=CASTANHO
     w = larg / modulos
     with movel(nome, x, y, larg, prof, frente, rotulo):
         box(0, .03, 0, larg, prof, .08, PRETO)
+        parte("Rodapé", larg, .08, prof - .03)
+        parte("Vão entre prateleiras", w - .018, (alt - .102) / (prateleiras + 1) - .022, prof - .038, modulos * (prateleiras + 1))
+        parte("Porta de correr", w + .012, alt - .12, .018, modulos // 2)
         box(0, prof - .012, .08, larg, prof, alt, cor)                          # fundo
         for k in range(modulos + 1):                                            # divisórias
             u = min(max(k * w - .009, 0), larg - .018)
@@ -471,7 +486,12 @@ def estante_mosaico(x, y, frente="S", larg=1.90, prof=.18, alt=None, cor=CASTANH
         for k in range(n + 1):                                                  # divisórias
             u = min(max(k * w - .009, 0), larg - .018)
             box(u, .022, .08, u + .018, prof - .012, alt, cor)
+        parte("Rodapé", larg, .08, prof - .03)
         for k, blocos in enumerate(padrao):
+            for partes_ in blocos:
+                parte(f"Nicho do módulo {k + 1}", w - .018, (alt - .102) / len(blocos) / partes_ - .02, prof - .034, partes_)
+            if k + 1 in portas:
+                parte("Porta de abrir", w - .008, alt - .084, .018)
             porta = k + 1 in portas
             frente_y = .022 if porta else 0
             bloco = (alt - .08 - .022) / len(blocos)
@@ -495,6 +515,7 @@ def guarda_roupa(x, y, frente="S", larg=1.60, prof=.60, alt=None, cor=MADEIRA, r
 def armario_aereo(x, y, frente="S", larg=1.20, prof=.35, z0=1.50, cor=MAD_CLARA, nome="Armario aereo", corpo=OFFWHITE):
     with movel(nome, x, y, larg, prof, frente, ""):
         box(0, .018, z0, larg, prof, P["H"], corpo)
+        parte("Caixa", larg, P["H"] - z0, prof - .018)
         _portas_de_frente(larg, z0 + .005, P["H"] - .005, cor, z0 + .05)
 
 
@@ -503,6 +524,11 @@ def sofa(x, y, frente="S", larg=1.60, prof=.85, rotulo="SOFÁ"):
         for px in (.05, larg - .05):
             for py in (.05, prof - .05):
                 disco(px, py, 0, .12, .04, PRETO)
+        parte("Assento (almofada)", (larg - .28) / 2, .16, prof - .21, 2)
+        parte("Altura do assento", larg, .44, prof)
+        parte("Encosto", larg, .53, .20)
+        parte("Braço", .14, .33, prof - .18, 2)
+        parte("Pés", .04, .12, .04, 4)
         arred(0, 0, .12, larg, prof, .29, ESTOFADO, .025)
         arred(0, prof - .20, .27, larg, prof, .80, ESTOFADO, .06)
         for a in (0, larg - .14):
@@ -541,6 +567,8 @@ def tapete(x, y, larg=1.60, prof=1.20):
 def mesa(x, y, frente="S", larg=1.20, prof=.60, alt=.75, rotulo="MESA", cor=MADEIRA):
     with movel("Mesa", x, y, larg, prof, frente, rotulo):
         box(0, 0, alt - .03, larg, prof, alt, cor)
+        parte("Tampo", larg, .03, prof)
+        parte("Vão livre embaixo", larg - .16, alt - .03, prof)
         for px in (.06, larg - .06):
             for py in (.05, prof - .05):
                 cil((px, py, 0), (px, py, alt - .03), .04, PRETO)
@@ -575,6 +603,9 @@ def balcao(x, y, frente="S", larg=1.40, prof=.40, alt=1.05, rotulo="BALCÃO", co
     """o lado ripado é o fundo (o oposto de `frente`): vire-o para a sala e ponha os bancos do lado aberto"""
     with movel("Balcao", x, y, larg, prof, frente, rotulo):
         box(0, 0, alt - .04, larg, prof, alt, cor or MADEIRA)
+        parte("Tampo", larg, .04, prof)
+        parte("Painel ripado", larg - .11, alt - .18, .02)
+        parte("Pés", .035, alt - .04, .035, 4)
         for px in (.02, larg - .055):
             for py in (.01, prof - .045):
                 box(px, py, 0, px + .035, py + .035, alt - .04, PRETO)
@@ -605,6 +636,19 @@ def geladeira(x, y, frente="S", larg=.60, prof=.68, alt=1.70):
 def bancada_cozinha(x, y, frente="S", larg=1.80, prof=.56, cuba=True, cooktop=True, azulejo=True, cor=None):
     """cuba à esquerda e cooktop à direita, olhando de frente"""
     with movel("Bancada", x, y, larg, prof, frente, "BANCADA"):
+        portas_ = max(1, round(larg / .47))
+        parte("Porta do gabinete", larg / portas_ - .008, .745, .018, portas_)
+        parte("Puxador", .20, .015, .022, portas_)
+        parte("Rodapé", larg, .10, prof - .07)
+        parte("Gabinete (sem o tampo)", larg, .87, prof - .02)
+        parte("Tampo de granito", larg, .03, prof)
+        parte("Rodabanca", larg, .08, .012)
+        if azulejo:
+            parte("Azulejo acima da rodabanca", larg, .52, .006)
+        if cuba:
+            parte("Cuba", .48, .01, .38)
+        if cooktop:
+            parte("Cooktop", .58, .01, prof - .08)
         box(0, .05, 0, larg, prof - .02, .10, PRETO)
         box(0, .02, .10, larg, prof, .86, cor or GRAFITE)
         n = max(1, round(larg / .47))
@@ -645,6 +689,10 @@ def lavatorio(x, y, frente="S", larg=.45, prof=.35, rotulo="LAVAT."):
             for py in (.02, prof - .045):
                 box(px, py, 0, px + .025, py + .025, .78, PRETO)
         box(0, 0, .78, larg, prof, .82, MADEIRA)
+        parte("Bancada", larg, .04, prof)
+        parte("Prateleira inferior", larg - .04, .03, prof - .04)
+        parte("Cuba de apoio (diâmetro)", .28, .10, .28)
+        parte("Espelho redondo (diâmetro)", .50, .50, .024)
         box(.02, .02, .30, larg - .02, prof - .02, .33, MADEIRA)
         disco(larg / 2, prof / 2, .82, .92, .28, BRANCO)
         disco(larg / 2, prof / 2, .92, .922, .23, VIDRO)
@@ -658,6 +706,8 @@ def box_chuveiro(x, y, frente="S", larg=.90, prof=.80):
     """vidro na frente, chuveiro no fundo"""
     with movel("Box", x, y, larg, prof, frente, "BOX"):
         box(0, 0, 0, larg, .03, .04, PRETO)
+        parte("Folha de vidro", larg / 2, 1.91, .012, 2)
+        parte("Altura do chuveiro", .20, 2.15, .33)
         box(.02, .009, .04, larg - .02, .021, 1.95, VIDRO, .28)
         for a in (0, larg / 2, larg - .03):
             box(a, 0, 0, a + .03, .03, 1.95, PRETO)
@@ -835,7 +885,7 @@ def gerar(saida):
         cmds.append({"command": "component.move_bodies", "params": {"bodies": corpos, "component": nome}})
     arq = "maquete.json" if P["corte"] < 99 else "projeto.json"
     dados = {k: P[k] for k in ("nome", "H", "HP", "paredes", "vaos", "comodos", "paineis", "portas", "janelas", "fotos",
-                               "corpos", "moveis", "commands")}
+                               "corpos", "moveis", "partes", "commands")}
     Path(saida).mkdir(parents=True, exist_ok=True)
     (Path(saida) / arq).write_text(json.dumps(dados), encoding="utf-8")
     return len(cmds), P["n"]
