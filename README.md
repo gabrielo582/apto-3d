@@ -330,7 +330,8 @@ Para ver o projeto no navegador:
 python ~/.claude/skills/planta-apartamento/iniciar.py apto-3d-projetos/meu-apto
 ```
 
-A página abre em http://localhost:8765 e tem as abas **Projeto**, **3D**, **Fotos**, **Ambientes**, **Orçamento**, **Anexos**,
+A página abre em http://localhost:8765 e tem as abas **Projeto**, **Etapas** (o que já foi feito, o que falta e o
+pedido pronto para a IA em cada passo; só na página local), **3D**, **Fotos**, **Ambientes**, **Orçamento**, **Anexos**,
 **Preferências**, **Configurações** e **Histórico**.
 
 O orçamento pode ser feito com móveis planejados ou, para gastar menos, com móveis prontos (`--modulares`).

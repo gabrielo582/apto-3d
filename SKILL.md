@@ -405,6 +405,10 @@ O tempo de uso é por aparelho, separado entre a semana e o fim de semana (`ener
 como é a rotina dela e preencha item a item.
 Os valores de potência e uso são médias de mercado até o produto ou a pessoa informar os seus.
 
+**Etapas do trabalho.** Ao retomar um projeto, rode `scripts/etapas.py <projeto>` para ver o que já foi feito e o que
+falta. Quando a pessoa aprovar uma etapa, registre: `scripts/etapas.py <projeto> concluir <chave>` (`reabrir` se ela
+pedir para refazer). A aba Etapas da página mostra a mesma lista, com o pedido pronto de cada uma.
+
 Se a página der erro, leia `<projeto>/erros.log`: o servidor grava ali toda resposta fora da faixa 2xx (menos 404) e as
 falhas, com o traceback.
 

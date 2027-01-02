@@ -1,6 +1,7 @@
 """API de edição do orçamento, usada pelo servidor.py só no modo local."""
 import apresentacao
 import banco
+import etapas
 import pecas, instalacoes
 import energia
 import orcamento
@@ -70,7 +71,7 @@ def item_de_produto(con, d, versao):
     return item
 
 
-ROTULOS = {"renomear": "mudou o nome", "responder": "respondeu uma pergunta", "restaurar_resposta": "voltou uma resposta",
+ROTULOS = {"marcar_etapa": "marcou uma etapa", "renomear": "mudou o nome", "responder": "respondeu uma pergunta", "restaurar_resposta": "voltou uma resposta",
            "nova_pergunta": "criou uma pergunta", "editar_pergunta": "editou uma pergunta", "escolher": "escolheu um produto",
            "ligar": "vinculou um produto", "desligar": "desvinculou um produto", "salvar_produto": "salvou um produto",
            "excluir_produto": "excluiu um produto", "preco": "registrou um preço", "novo_ponto": "marcou um ponto no mapa",
@@ -124,7 +125,7 @@ def ponto(d, saida):
 
 
 # o que vale antes de a lista sair da planta: preferências, nome do projeto e o catálogo de produtos
-ANTES_DA_PLANTA = {"salvar_textos", "renomear", "responder", "restaurar_resposta", "nova_pergunta", "editar_pergunta", "exportar_pergunta",
+ANTES_DA_PLANTA = {"marcar_etapa", "salvar_textos", "renomear", "responder", "restaurar_resposta", "nova_pergunta", "editar_pergunta", "exportar_pergunta",
                    "remover_pergunta", "salvar_produto", "excluir_produto", "preco"}
 
 
@@ -136,7 +137,9 @@ def agir(d):
         vincula = acao == "salvar_produto" and d.get("item") is not None
         if (acao not in ANTES_DA_PLANTA or vincula) and not banco.carregada(con, versao):
             raise ValueError("a lista ainda não saiu da planta; por enquanto, só o catálogo de produtos aceita lançamentos")
-        if acao == "salvar_textos":
+        if acao == "marcar_etapa":
+            etapas.marcar(con, versao, str(d["chave"]), d.get("estado"), "pessoa")
+        elif acao == "salvar_textos":
             apresentacao.gravar(con, versao, d["textos"], "pessoa")
         elif acao == "renomear":
             con.execute("INSERT OR REPLACE INTO projeto VALUES ('titulo', ?)", (banco.texto(d["titulo"], "nome do projeto", limite=80),))

@@ -838,6 +838,47 @@
     return secao;
   }
 
+  // ---------------------------------------------------------------- etapas: o que já foi feito e o que falta
+  let roteiro;
+  const SINAIS = { feita: ['✓', 'Concluída', 'badge-success'], andamento: ['…', 'Em andamento', 'badge-warning'], pendente: ['', 'A fazer', 'badge-ghost'] };
+
+  function cartaoEtapa(x, numero, proxima) {
+    const [sinal, nome, cor] = SINAIS[x.estado];
+    const copiar = botao('Copiar pedido para a IA', async () => {
+      await navigator.clipboard.writeText(x.pedido);
+      copiar.textContent = 'Copiado';
+    }, 'btn btn-sm ' + (proxima ? 'btn-primary' : 'btn-outline'));
+    const marcar = estado => fazer({ acao: 'marcar_etapa', chave: x.chave, estado }, 'Etapa atualizada.');
+    return el('li', { class: 'rounded-box border p-4 ' + (proxima ? 'border-primary' : 'border-base-300') },
+      el('div', { class: 'flex flex-wrap items-center gap-3' },
+        el('span', { class: 'flex h-8 w-8 items-center justify-center rounded-full border font-semibold '
+          + (x.estado === 'feita' ? 'border-success text-success' : 'border-base-300') }, x.estado === 'feita' ? sinal : String(numero)),
+        el('div', { class: 'min-w-0 flex-1' }, el('h4', { class: 'font-semibold' }, x.titulo),
+          el('p', { class: 'text-xs opacity-60' }, x.oque + (x.detalhe ? ' · ' + x.detalhe : ''))),
+        proxima ? el('span', { class: 'badge badge-primary' }, 'Próxima') : el('span', { class: 'badge ' + cor }, nome)),
+      el('div', { class: 'mt-3 flex flex-wrap items-center gap-2' },
+        copiar,
+        x.estado === 'feita' ? botao('Reabrir', () => marcar('pendente'), 'btn btn-sm btn-ghost')
+          : botao('Marcar como concluída', () => marcar('feita'), 'btn btn-sm btn-ghost'),
+        x.manual ? botao('Voltar a detectar', () => marcar(null), 'btn btn-sm btn-ghost') : null),
+      el('details', { class: 'mt-2' }, el('summary', { class: 'cursor-pointer text-xs opacity-60' }, 'Ver o pedido'),
+        el('pre', { class: 'mt-2 whitespace-pre-wrap rounded-box bg-base-200 p-3 text-xs' }, x.pedido)));
+  }
+
+  function desenharEtapas() {
+    if (!roteiro || !dados.etapas) return;
+    const feitas = dados.etapas.filter(x => x.estado === 'feita').length, total = dados.etapas.length;
+    const proxima = dados.etapas.find(x => x.estado !== 'feita')?.chave;
+    const grupos = [...new Set(dados.etapas.map(x => x.grupo))];
+    roteiro.replaceChildren(
+      el('h2', { class: 'mb-1 text-lg font-bold' }, 'Etapas do seu projeto'),
+      el('p', { class: 'mb-3 opacity-60' }, `${feitas} de ${total} concluídas. Copie o pedido de uma etapa e envie para a sua IA.`),
+      el('progress', { class: 'progress progress-primary mb-6 w-full', value: feitas, max: total }),
+      ...grupos.map(g => el('section', { class: 'mb-6' },
+        el('h3', { class: 'mb-2 text-xs font-semibold uppercase tracking-wide text-primary' }, g),
+        el('ol', { class: 'flex flex-col gap-3' }, dados.etapas.map((x, i) => x.grupo === g ? cartaoEtapa(x, i + 1, x.chave === proxima) : null)))));
+  }
+
   // ---------------------------------------------------------------- histórico: voltar a um ponto
   let linhaDoTempo, secaoHistorico;
   const quandoPonto = d => new Date(d).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'medium' });
@@ -1352,6 +1393,7 @@
     mostrarNome();
     desenharQuiz();
     desenharHistorico();
+    desenharEtapas();
     const guia = (chave, texto) => el('button', { role: 'tab', type: 'button', class: visao === chave ? 'tab tab-active' : 'tab',
       'aria-selected': String(visao === chave), onclick: () => { visao = chave; desenhar(); } }, texto);
     tela.replaceChildren(
@@ -1378,6 +1420,10 @@
     envolver(sobre, modal, aviso);
     envolver(aba, tela);
     envolver(criarAba('preferencias', 'Preferências', true), quiz);
+    roteiro = el('div');
+    envolver(criarAba('etapas', 'Etapas', true), roteiro);
+    const navegacao = document.querySelector('header nav');
+    navegacao.insertBefore(navegacao.querySelector('[data-aba=etapas]'), navegacao.querySelector('[data-aba="3d"]'));
     linhaDoTempo = el('div');
     secaoHistorico = criarAba('historico', 'Histórico', false, () => desenharHistorico());
     envolver(secaoHistorico, linhaDoTempo);
@@ -1395,6 +1441,8 @@
       return caixa;
     };
     desenhar();
+    // sem planta ainda, o guia é a primeira tela
+    if (!location.hash && !document.querySelector('#projeto .documento')) document.querySelector('header [data-aba=etapas]').click();
     editorDeTextos();
     editorDePlanos();
     editorDeEnergia();

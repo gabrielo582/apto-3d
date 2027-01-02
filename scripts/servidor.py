@@ -11,7 +11,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import api
 import ambiente
+import etapas
 import historico
+import quiz
 import registro
 import banco
 import galeria as paginas
@@ -168,6 +170,14 @@ class Pedido(BaseHTTPRequestHandler):
 
     def arquivo(self, arq, tipo=None):
         self.enviar(200, tipo or TIPOS[arq.suffix], arq.read_bytes(), (str(arq), arq.stat().st_mtime_ns))
+
+    def estado(self):
+        """o que a página local mostra: o banco do projeto e as etapas, que dependem também dos arquivos da saída"""
+        pasta, versao = api.ORCAMENTO
+        dados = api.estado()
+        with quiz.abrir(pasta) as con:
+            dados["etapas"] = etapas.listar(con, versao, self.galeria.parent)
+        return dados
 
     def em_json(self, status, dados):
         if status >= 400 and isinstance(dados, dict):
@@ -347,12 +357,12 @@ class Pedido(BaseHTTPRequestHandler):
                     return self.em_json(200, self.ambiente(pedido))
             if nome == "marcar_ponto_historico":
                 historico.marcar(pasta, pedido.get("nome") or "marcado à mão", sempre=True)
-                return self.em_json(200, api.estado())
+                return self.em_json(200, self.estado())
             if nome == "voltar_historico":
                 with REGERAR:
                     historico.voltar(pasta, pedido["ponto"])
                     self.refazer()
-                return self.em_json(200, api.estado())
+                return self.em_json(200, self.estado())
             historico.tentar(pasta, "antes: " + api.ROTULOS.get(nome, "edição na página"))
             if nome in ("novo_ponto", "apagar_ponto"):
                 api.ponto(pedido, saida)
@@ -364,7 +374,7 @@ class Pedido(BaseHTTPRequestHandler):
                 with REGERAR:
                     self.refazer()
             historico.tentar(pasta, api.ROTULOS.get(nome, "edição na página"))
-            self.em_json(200, api.estado())
+            self.em_json(200, self.estado())
         except (ValueError, KeyError, TypeError, AttributeError) as e:
             self.em_json(400, {"erro": str(e)})
         except ConnectionError:              # a página recarregou antes da resposta: não é falha
@@ -403,7 +413,7 @@ class Pedido(BaseHTTPRequestHandler):
         elif caminho == "/api/orcamento" and self.edita():
             if not self.com_token():
                 return self.nada(403)
-            self.em_json(200, api.estado())
+            self.em_json(200, self.estado())
         elif caminho == "/api/versao" and self.edita():
             if not self.com_token():
                 return self.nada(403)
