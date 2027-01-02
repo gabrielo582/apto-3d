@@ -1,12 +1,16 @@
 """Modelo 3D (.sc) e fotos realistas (path tracing na placa de vídeo) no SolidCraft.
-Uso: python render.py <pasta_saida> [--rapido] [--qualidade rascunho|normal|alta] [--tam 1200,900,96] [--lote N] [--limite SEG] [--refazer] [nome ...]
+Uso: python render.py <pasta_saida> [--rapido] [--qualidade rascunho|normal|alta] [--tam 1200,900,96] [--lote N] [--limite SEG] [--refazer] [--max N] [--intervalo SEG] [nome ...]
 --lote N: no máximo N fotos por execução (rode de novo para continuar); as que já existem são puladas.
 --limite SEG: tempo máximo por foto antes de tentar de novo (padrão 900). --refazer: gera de novo mesmo as prontas.
 --qualidade: rascunho (mais rápido), normal (padrão) ou alta (maior e bem mais demorada). --tam tem prioridade sobre ela.
+As fotos saem em paralelo: começa com um processo e, a cada --intervalo (60 s), liga mais um se houver folga de
+memória, processador e placa de vídeo, até --max (4). --max 1 faz uma de cada vez.
+Se for interrompido, rode de novo: continua de onde parou, inclusive um --refazer pela metade.
 --rapido: sem texturas e sem placa de vídeo (snapshot simples), bom para conferir posições."""
-import json, math, platform, subprocess, sys, time
+import json, math, os, platform, subprocess, sys, time
 from pathlib import Path
 from ferramentas import MCP, comando
+import fila
 
 TEXTURAS = Path(__file__).resolve().parent.parent / "assets" / "texturas"
 # tabela cor -> textura, a mesma que a visita virtual usa
@@ -114,22 +118,74 @@ def opcao(args, nome, padrao):
     return valor
 
 
-def render_uma(sc, f, pasta, limite):
-    """uma foto por path tracing; se passar do limite de tempo, levanta erro (quem chama tenta de novo)"""
+def render_uma(sc, f, pasta, limite, ativos=lambda: 1):
+    """uma foto por path tracing; se passar do limite de tempo, levanta erro (quem chama tenta de novo).
+    O limite cresce com o número de processos, que dividem a mesma placa."""
     t = time.time()
     sc.um("render.settings.set", name="fotos", set={"camera": camera(f)})
     job = sc.um("render.start", setup="fotos", replace=True)["job"]
+    final = pasta / "fotos" / f"{f['nome']}.png"
+    parcial = pasta / "fotos" / ".parcial" / final.name       # só vira a foto quando está inteira
+    parcial.parent.mkdir(exist_ok=True)
     while True:
         r = sc.um("render.status", job=job)
         if r.get("error"):
             raise RuntimeError(r["error"])
         try:
-            sc.um("render.export", job=job, path=str(pasta / "fotos" / f"{f['nome']}.png"), overwrite=True)
+            sc.um("render.export", job=job, path=str(parcial), overwrite=True)
+            os.replace(parcial, final)
             return time.time() - t
         except RuntimeError as e:
-            if time.time() - t > limite:
-                raise RuntimeError(f"tempo esgotado ({limite}s): {e} {json.dumps(r)[:300]}")
+            if time.time() - t > limite * max(ativos(), 1):
+                raise RuntimeError(f"tempo esgotado: {e} {json.dumps(r)[:300]}")
             time.sleep(3)
+
+
+class Fotografo:
+    """um processo do SolidCraft; abre o modelo da foto pedida e o reaproveita nas seguintes"""
+
+    def __init__(self, pasta, fotos, dados, tamanho, limite):
+        self.pasta, self.fotos, self.dados, self.tamanho, self.limite = pasta, fotos, dados, tamanho, limite
+        self.sc = self.modelo = None
+
+    def fazer(self, item, ativos):
+        modelo, nome = item
+        if self.modelo != modelo:
+            self.fechar()
+            self.sc = SolidCraft(self.pasta)
+            self.sc.um("open", path=str(self.pasta / f"{modelo}.sc"))
+            aplicar_materiais(self.sc, self.dados[modelo], *self.tamanho)
+            self.modelo = modelo
+        tempo = render_uma(self.sc, self.fotos[nome], self.pasta, self.limite, ativos)
+        print("ok", nome, f"{tempo:.0f}s", flush=True)
+
+    def matar(self):
+        if self.sc:
+            self.sc.p.kill()
+
+    def fechar(self):
+        if self.sc:
+            self.sc.fechar()
+        self.sc = self.modelo = None
+
+
+def retomar(pasta, tam, pedidas, refazer):
+    """desde quando uma foto conta como pronta. 0 = qualquer foto existente serve.
+    Um --refazer anota a hora em fotos/fila.json; se parar no meio, a próxima execução continua dele."""
+    arq = pasta / "fotos" / "fila.json"
+    planta = (pasta / "projeto.json").stat().st_mtime
+    try:
+        antes = json.loads(arq.read_text(encoding="utf-8"))
+        if antes["tam"] == tam and antes["pedidas"] == sorted(pedidas) and antes["desde"] >= planta:
+            print("continuando o que ficou pela metade", flush=True)
+            return antes["desde"]
+    except (OSError, ValueError, KeyError):
+        pass
+    if not refazer:
+        return 0
+    desde = time.time()
+    arq.write_text(json.dumps({"desde": desde, "tam": tam, "pedidas": sorted(pedidas)}), encoding="utf-8")
+    return desde
 
 
 def main():
@@ -152,21 +208,26 @@ def main():
     tam = opcao(args, "--tam", QUALIDADES[qualidade])
     limite = int(opcao(args, "--limite", "900"))          # segundos por foto; passou disso, tenta de novo
     restante = int(opcao(args, "--lote", "0")) or None    # fotos por execução; 0 = todas
+    maximo = max(int(opcao(args, "--max", "4")), 1)
+    intervalo = int(opcao(args, "--intervalo", "60"))
     pasta, pedidas = Path(args[0]).resolve(), args[1:]
     largura, altura, amostras = map(int, tam.split(","))
     (pasta / "fotos").mkdir(exist_ok=True)
     modelos = {False: "projeto", True: "maquete"}
     todas = json.loads((pasta / "projeto.json").read_text(encoding="utf-8"))["fotos"]
-    falhas = []
+    desde = 0 if rapido else retomar(pasta, tam, pedidas, refazer)
+    pronta = lambda f: (a := pasta / "fotos" / f"{f['nome']}.png").is_file() and a.stat().st_mtime >= desde
+    na_fila, dados, sobrou = [], {}, False
     for cortada, nome in modelos.items():
         lista = [f for f in todas if f["maquete"] == cortada and (not pedidas or f["nome"] in pedidas)]
         if not lista and cortada:
             continue
         # as fotos que já existem ficam como estão: uma execução que parou continua de onde parou
-        pendentes = [f for f in lista if refazer or not (pasta / "fotos" / f"{f['nome']}.png").is_file()]
+        pendentes = [f for f in lista if (rapido and refazer) or not pronta(f)]
         if len(pendentes) < len(lista):
             print(f"já prontas, puladas: {len(lista) - len(pendentes)} ({nome})", flush=True)
         if restante is not None:
+            sobrou = sobrou or len(pendentes) > restante
             pendentes = pendentes[:restante]
             restante -= len(pendentes)
         if not pendentes:
@@ -176,7 +237,7 @@ def main():
                 print("modelo", f"{nome}.sc", "atualizado; as fotos existentes são da versão anterior", flush=True)
             print(f"nada pendente em {nome}", flush=True)
             continue
-        dados = json.loads((pasta / f"{nome}.json").read_text(encoding="utf-8"))
+        dados[nome] = json.loads((pasta / f"{nome}.json").read_text(encoding="utf-8"))
         montar_sc(pasta, nome)
         print("modelo", f"{nome}.sc", flush=True)
         if rapido:
@@ -187,22 +248,31 @@ def main():
                                check=True, stdout=subprocess.DEVNULL)
                 print("ok", f["nome"], flush=True)
             continue
+        na_fila += [(nome, f["nome"]) for f in pendentes]
+
+    falhas = []
+    if na_fila:
+        fotos = {f["nome"]: f for f in todas}
+        tamanho = (largura, altura, amostras)
+        try:
+            ruins = fila.rodar(na_fila, lambda: Fotografo(pasta, fotos, dados, tamanho, limite),
+                               maximo=min(maximo, len(na_fila)), intervalo=intervalo,
+                               avisar=lambda m: print(m, flush=True))
+        except KeyboardInterrupt:
+            raise SystemExit("interrompido: rode o mesmo comando para continuar de onde parou")
+        falhas = [nome for _, nome in ruins]
+    if "projeto" in dados and not rapido:              # .sc guardado já com as texturas
         sc = SolidCraft(pasta)
-        sc.um("open", path=str(pasta / f"{nome}.sc"))
-        aplicar_materiais(sc, dados, largura, altura, amostras)
-        for f in pendentes:
-            for tentativa in (1, 2):
-                try:
-                    tempo = render_uma(sc, f, pasta, limite)
-                    print("ok", f["nome"], f"{tempo:.0f}s", flush=True)
-                    break
-                except RuntimeError as e:
-                    print(f"falhou {f['nome']} (tentativa {tentativa}): {str(e)[:200]}", flush=True)
-            else:
-                falhas.append(f["nome"])        # não derruba o lote: segue para a próxima foto
-        if not cortada:
-            sc.um("save", path=str(pasta / f"{nome}.sc"))       # .sc guardado já com as texturas
+        sc.um("open", path=str(pasta / "projeto.sc"))
+        aplicar_materiais(sc, dados["projeto"], largura, altura, amostras)
+        sc.um("save", path=str(pasta / "projeto.sc"))
         sc.fechar()
+    if not sobrou and not falhas and not rapido:
+        (pasta / "fotos" / "fila.json").unlink(missing_ok=True)
+    try:
+        (pasta / "fotos" / ".parcial").rmdir()          # só sai se estiver vazia
+    except OSError:
+        pass
     feitas = sum(1 for f in todas if (pasta / "fotos" / f"{f['nome']}.png").is_file())
     print(f"fotos prontas: {feitas} de {len(todas)}", flush=True)
     if falhas:

@@ -473,15 +473,59 @@
         botao('Desvincular', () => fazer({ acao: 'desligar', item: item.id, produto: p.id }, 'Desvinculado.'), 'btn btn-xs btn-ghost')));
   }
 
-  function formLigarItem(codigo) {
-    const livres = dados.itens.filter(i => ativo(i) && !i.pecas.includes(codigo) && !ehServico(i.categoria));
-    formulario({
-      titulo: `Ligar um item à peça ${codigo}`, explicacao: Mapa.rotulo(codigo),
-      secoes: [[null, [{ nome: 'item', rotulo: 'Item do orçamento', inteiro: true, opcoes: livres.map(i => [String(i.id), i.nome]) }]]],
-      rotulo: 'Ligar', sucesso: 'Item ligado.',
-      montar: v => ({ acao: 'ligar_pecas', item: Number(v.item), codigos: [...livres.find(i => String(i.id) === v.item).pecas, codigo] }),
-    });
+  // campo de busca para escolher um item entre muitos: digita, a lista encolhe, clica (ou Enter no primeiro)
+  function buscaDeItem(itens, rotulo, escolher) {
+    const campoBusca = el('input', { class: 'input mt-4 w-full', type: 'search', autocomplete: 'off',
+      placeholder: 'Digite o nome, o ambiente, a categoria ou o código (P01)', 'aria-label': 'Procurar item do orçamento' });
+    const lista = el('ul', { class: 'mt-2 max-h-72 divide-y divide-base-300 overflow-y-auto rounded-box border border-base-300' });
+    const contagem = el('p', { class: 'mt-1 text-xs opacity-60', 'aria-live': 'polite' });
+    const nomeDe = chave => dados.categorias.find(c => c.chave === chave)?.nome || chave;
+    // o rótulo da peça na planta traz o ambiente, para "quarto" ou "cozinha" também acharem
+    const ondeFica = c => dados.pecas.find(p => p.codigo === c)?.rotulo || '';
+    const texto = i => semAcento([i.nome, nomeDe(i.categoria), ...i.pecas, ...i.pecas.map(ondeFica)].join(' '));
+    let achados = [];
+    const filtrar = () => {
+      const palavras = semAcento(campoBusca.value.trim()).split(/\s+/);
+      achados = itens.filter(i => palavras.every(p => texto(i).includes(p)));
+      contagem.textContent = `${achados.length} de ${itens.length} itens`;
+      lista.replaceChildren(...(achados.length ? achados.map(i => el('li', { class: 'flex items-center gap-3 p-2' },
+        el('div', { class: 'min-w-0 flex-1' }, el('div', { class: 'break-words font-medium' }, i.nome),
+          el('div', { class: 'text-xs opacity-60' }, [nomeDe(i.categoria), `${qtdTexto(i.quantidade)} ${i.unidade}`, i.pecas.join(' ')].filter(Boolean).join(' · '))),
+        botao(rotulo, () => escolher(i), 'btn btn-xs btn-primary')))
+        : [el('li', { class: 'p-4 text-center opacity-60' }, 'Nenhum item com esse texto.')]));
+    };
+    campoBusca.oninput = filtrar;
+    campoBusca.onkeydown = ev => { if (ev.key === 'Enter' && campoBusca.value.trim() && achados.length) { ev.preventDefault(); escolher(achados[0]); } };
+    filtrar();
+    return [campoBusca, contagem, lista];
   }
+
+  const fecharModal = () => el('div', { class: 'modal-action' }, botao('Fechar', () => modal.close(), 'btn btn-ghost'));
+
+  function formLigarItem(codigo) {
+    const livres = dados.itens.filter(i => ativo(i) && !i.pecas.includes(codigo));
+    abrirModal(`Ligar item ou serviço à peça ${codigo}`, Mapa.rotulo(codigo),
+      ...buscaDeItem(livres, 'Ligar', async i => { modal.close(); await fazer({ acao: 'ligar_pecas', item: i.id, codigos: [...i.pecas, codigo] }, 'Item ligado.'); }),
+      fecharModal());
+    modal.querySelector('input[type=search]').focus();
+  }
+
+  // o caminho inverso: a partir do produto do catálogo, escolher o item do orçamento
+  function formLigarProduto(produto) {
+    const livres = dados.itens.filter(i => ativo(i) && !ehServico(i.categoria) && !i.produtos.some(p => p.id === produto.id));
+    abrirModal('Vincular a um item da casa', `Produto: ${produto.nome}. Dá para vincular a mais de um item.`,
+      ...buscaDeItem(livres, 'Vincular', async i => { modal.close(); await fazer({ acao: 'ligar', item: i.id, produto: produto.id }, `Vinculado a ${i.nome}.`); }),
+      fecharModal());
+    modal.querySelector('input[type=search]').focus();
+  }
+
+  const formServicoNaPeca = codigo => formulario({
+    titulo: `Serviço sob medida para ${codigo}`, explicacao: `${Mapa.rotulo(codigo)}. Se ele substitui um produto desta peça, remova o produto para não contar duas vezes.`,
+    secoes: [[null, [{ nome: 'nome', rotulo: 'Nome do serviço', obrigatorio: true, inteiro: true, ajuda: 'Ex.: Armário sob medida' },
+      { nome: 'valor', rotulo: 'Valor previsto (R$)', decimal: true, ajuda: 'Opcional.' }]]],
+    rotulo: 'Criar serviço', sucesso: 'Serviço criado.',
+    montar: v => ({ acao: 'servico_na_peca', codigo, nome: v.nome, valor: v.valor ? numero(v.valor) : null }),
+  });
 
   function cartaoDaPeca(codigo) {
     const ordem = i => NO_MAPA.includes(i.categoria) ? 0 : 1;
@@ -502,12 +546,13 @@
           : el('p', { class: 'text-sm opacity-70' }, item.estimativa_min != null
               ? `Estimativa: ${faixa(item.estimativa_min, item.estimativa_max)} por ${item.unidade}.` : 'Nenhuma opção de compra ainda.'),
         el('div', { class: 'mt-2 flex flex-wrap gap-1' },
-          botao('Vincular produto', () => formVincular(item), 'btn btn-xs btn-primary'),
-          botao('Cadastrar produto', () => formProduto(null, item), 'btn btn-xs'),
+          !ehServico(item.categoria) && botao('Vincular produto', () => formVincular(item), 'btn btn-xs btn-primary'),
+          !ehServico(item.categoria) && botao('Cadastrar produto', () => formProduto(null, item), 'btn btn-xs'),
           botao('Editar', () => formItem(item), 'btn btn-xs btn-ghost'),
           botao('Ligar à planta', () => formPecas(item), 'btn btn-xs btn-ghost'),
           botao('Remover', () => fazer({ acao: 'remover', item: item.id }, 'Removido. Dá para trazer de volta.'), 'btn btn-xs btn-ghost text-error')))),
-      botao('Ligar outro item a esta peça', () => formLigarItem(codigo), 'btn btn-xs btn-ghost'),
+      botao('Ligar item ou serviço a esta peça', () => formLigarItem(codigo), 'btn btn-xs btn-ghost'),
+      botao('Novo serviço sob medida', () => formServicoNaPeca(codigo), 'btn btn-xs btn-ghost'),
     ];
   }
 
@@ -606,6 +651,7 @@
           el('p', { class: 'text-xs opacity-60' }, usos.length ? 'Usado em: ' + usos.join(', ') : 'Ainda não vinculado.'),
           ofertasDe(p),
           el('div', { class: 'mt-2 flex flex-wrap gap-1' },
+            dados.carregada && botao('Vincular a um item', () => formLigarProduto(p), 'btn btn-xs btn-primary'),
             botao('Preço em outra loja', () => formPreco(p), 'btn btn-xs'),
             botao('Editar', () => formProduto(p), 'btn btn-xs'),
             !usos.length && botao('Excluir', () => confirmar('Excluir produto', `Excluir "${p.nome}" e o histórico de preços dele?`, 'Excluir', { acao: 'excluir_produto', produto: p.id }), 'btn btn-xs btn-ghost text-error')));

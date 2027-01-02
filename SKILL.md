@@ -149,6 +149,10 @@ placa de vídeo e demora minutos: ela simula o caminho da luz, ao contrário da 
 demora, sugira `rascunho`; se quiser imagem maior, `alta`, avisando que demora bem mais. Fotos que já existem são
 puladas: para mudar a qualidade delas, acrescente `--refazer`.
 
+As fotos saem em paralelo conforme a folga do computador (`--max 4`, `--intervalo 60`); não ligue vários `render.py` por
+fora. Se o processo for encerrado, rode **o mesmo comando**: continua de onde parou. Rode em segundo plano, porque passa
+do limite de tempo de um terminal de agente.
+
 **Ligue o servidor assim que o projeto existir** (`iniciar.py <projeto> --fundo`), antes de gerar qualquer desenho: a
 pessoa já pode responder preferências e cadastrar produtos no catálogo enquanto você desenha. Antes de a planta existir,
 **não crie itens nem categorias no orçamento**: o primeiro lançamento é o levantamento da planta (com o servidor

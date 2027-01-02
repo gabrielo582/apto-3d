@@ -76,6 +76,12 @@ python ~/.claude/skills/planta-apartamento/scripts/render.py caminho/da/saida --
 
 \* Uma medição num computador com placa de vídeo; o seu tempo será outro.
 
+**Várias ao mesmo tempo.** O render começa com um processo e, a cada minuto, olha a memória, o processador e a placa de
+vídeo: se houver folga, liga mais um (até 4; `--max 1` desliga isso). Se a memória chegar perto do fim, ele desliga o
+último e a foto volta para a fila. Onde a placa já está no limite, fica em um.
+
+**Parou no meio?** Rode o mesmo comando de novo: ele continua de onde parou, inclusive com `--refazer`.
+
 ## Extensões: quando a sua planta pede algo a mais
 
 Móvel com forma própria, detalhe de porta ou parede, outra regra de compra: crie um arquivo em
@@ -267,7 +273,14 @@ ou `--sem-preferencias` para deixar de fora. **Quem tiver o endereço vê tudo o
 
 ## Instalar
 
-Clone direto na pasta de skills do seu agente: o repositório já é a skill.
+**Como plugin do Claude Code**, digite dentro dele:
+
+```
+/plugin marketplace add gabrielo582/apto-3d
+/plugin install apto-3d@apto-3d
+```
+
+**Ou por clone**, em qualquer agente. Clone direto na pasta de skills do seu agente: o repositório já é a skill.
 
 ```
 git clone https://github.com/gabrielo582/apto-3d.git ~/.claude/skills/planta-apartamento

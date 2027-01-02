@@ -1,0 +1,14 @@
+{
+  "name": "apto-3d",
+  "description": "Planta, 3D, fotos e orçamento de um imóvel.",
+  "owner": {
+    "name": "apto-3d"
+  },
+  "plugins": [
+    {
+      "name": "apto-3d",
+      "source": "./",
+      "description": "Do croqui ao 3D: planta baixa com mobília, planta com metragens e modelo 3D com fotos realistas e visita virtual (CADCraft + SolidCraft)."
+    }
+  ]
+}

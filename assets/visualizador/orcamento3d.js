@@ -14,6 +14,7 @@ function criar(tag, atributos = {}, ...filhos) {
 }
 const reais = v => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const dia = d => d ? d.slice(0, 10).split('-').reverse().join('/') : '';
+const simples = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
 async function lerDados(token) {
   const publico = await fetch('./orcamento').then(r => r.ok ? r.json() : {}).catch(() => ({}));
@@ -33,6 +34,7 @@ function itensDe(codigo, { publico, local }) {
     valor: i.total_min == null ? 'sem preço' : i.total_min === i.total_max ? reais(i.total_min)
       : `${reais(i.total_min)} a ${reais(i.total_max)}`,
     produtos: i.produtos,
+    item: i,
   }));
 }
 
@@ -78,6 +80,80 @@ export function orcamentoNa3d({ camada, chave, rotuloDaChave, tela, token }) {
     destaque.scale.set(w + 0.02, alto + 0.01, d + 0.02);
   }
 
+  // grava pela mesma API da página e mostra o cartão atualizado
+  async function agir(pedido, m) {
+    const r = await fetch('../api/acao', { method: 'POST', headers: { 'X-Token': token, 'Content-Type': 'application/json' },
+      body: JSON.stringify(pedido) }).catch(() => null);
+    const resposta = r && await r.json().catch(() => null);
+    if (!r?.ok || !resposta) {
+      const aviso = cartao?.querySelector('.erro');
+      if (aviso) aviso.textContent = resposta?.erro || 'Não consegui gravar. O servidor está ligado?';
+      return;
+    }
+    dados.local = resposta;
+    abrir(m);
+  }
+
+  // troca o conteúdo do cartão por um campo de busca
+  function buscar(m, titulo, opcoes) {
+    const campo = criar('input', { type: 'search', autocomplete: 'off', placeholder: 'Digite para procurar' });
+    campo.setAttribute('aria-label', titulo);
+    const lista = criar('ul', { className: 'achados' });
+    const filtrar = () => {
+      const palavras = simples(campo.value.trim()).split(/\s+/);
+      const achados = opcoes.filter(o => palavras.every(p => simples(o.texto + ' ' + o.detalhe).includes(p)));
+      lista.replaceChildren(...(achados.length ? achados.slice(0, 40).map(o => criar('li', {},
+        criar('button', { type: 'button', onclick: o.escolher },
+          criar('span', { textContent: o.texto }), criar('small', { textContent: o.detalhe }))))
+        : [criar('li', {}, criar('small', { textContent: 'Nada com esse texto.' }))]));
+    };
+    campo.oninput = filtrar;
+    filtrar();
+    corpo(m, criar('section', {}, criar('div', { textContent: titulo }), campo, lista,
+      criar('small', { className: 'erro' }), acao('Voltar', () => abrir(m))));
+    campo.focus();
+  }
+
+  function corpo(m, ...partes) {
+    cartao.replaceChildren(cartao.querySelector('header'), ...partes);
+  }
+
+  const acao = (texto, fazer) => criar('button', { type: 'button', className: 'acao', textContent: texto, onclick: fazer });
+  const ativos = () => dados.local.itens.filter(i => !i.removido && !i.fora_da_planta);
+  const categoria = chave => dados.local.categorias.find(c => c.chave === chave);
+
+  function vincularProduto(m, item) {
+    const usados = new Set(item.produtos.map(p => p.id));
+    buscar(m, `Produto para "${item.nome}"`, dados.local.produtos.filter(p => !usados.has(p.id)).map(p => ({
+      texto: p.nome, detalhe: [p.tipo, p.ofertas.length ? reais(Math.min(...p.ofertas.map(o => o.preco))) : 'sem preço'].filter(Boolean).join(' · '),
+      escolher: () => agir({ acao: 'ligar', item: item.id, produto: p.id }, m),
+    })));
+  }
+
+  function ligarItem(m) {
+    buscar(m, `Item ou serviço da lista para ${m.codigo}`, ativos().filter(i => !i.pecas.includes(m.codigo)).map(i => ({
+      texto: i.nome, detalhe: [categoria(i.categoria)?.nome, ...i.pecas].filter(Boolean).join(' · '),
+      escolher: () => agir({ acao: 'ligar_pecas', item: i.id, codigos: [...i.pecas, m.codigo] }, m),
+    })));
+  }
+
+  function novoServico(m) {
+    const nome = criar('input', { required: true, placeholder: 'Ex.: Armário sob medida' });
+    const valor = criar('input', { inputMode: 'decimal', placeholder: 'Opcional' });
+    const form = criar('form', {}, criar('label', {}, 'Nome do serviço', nome), criar('label', {}, 'Valor previsto (R$)', valor),
+      criar('small', { textContent: 'Se este serviço substitui um produto desta peça, remova o produto no orçamento para não contar duas vezes.' }),
+      criar('small', { className: 'erro' }), criar('button', { type: 'submit', className: 'acao', textContent: 'Criar serviço' }),
+      acao('Voltar', () => abrir(m)));
+    form.onsubmit = e => {
+      e.preventDefault();
+      const t = valor.value.trim();
+      agir({ acao: 'servico_na_peca', codigo: m.codigo, nome: nome.value,
+             valor: t ? Number(t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t) : null }, m);
+    };
+    corpo(m, criar('section', {}, criar('div', { textContent: `Serviço para ${m.codigo}` }), form));
+    nome.focus();
+  }
+
   function abrir(m) {
     fechar();
     aberto = m.codigo;
@@ -92,8 +168,17 @@ export function orcamentoNa3d({ camada, chave, rotuloDaChave, tela, token }) {
         criar('div', { textContent: i.nome }),
         criar('strong', { textContent: i.valor }),
         criar('small', { textContent: [i.categoria, i.qtd].filter(Boolean).join(' · ') }),
-        i.produtos?.length ? criar('ul', {}, ...i.produtos.map(produto)) : null))
-        : [criar('section', {}, criar('small', { textContent: 'Nenhum item do orçamento nesta peça.' }))]));
+        i.produtos?.length ? criar('ul', {}, ...i.produtos.map(produto)) : null,
+        i.item && !categoria(i.item.categoria)?.servico ? acao('Vincular produto', () => vincularProduto(m, i.item)) : null))
+        : [criar('section', {}, criar('small', { textContent: 'Nenhum item do orçamento nesta peça.' }))]),
+      dados.local?.carregada ? criar('section', {},
+        acao('Ligar item ou serviço da lista', () => ligarItem(m)),
+        acao('Novo serviço sob medida', () => novoServico(m)),
+        criar('small', { className: 'erro' })) : null);
+    // digitar no cartão não pode andar pela visita
+    for (const tipo of ['keydown', 'keyup']) cartao.addEventListener(tipo, e => {
+      if (e.key !== 'Escape') e.stopPropagation();
+    });
     cartao.setAttribute('role', 'dialog');
     document.body.append(cartao);
     const r = m.botao.getBoundingClientRect(), c = cartao.getBoundingClientRect();

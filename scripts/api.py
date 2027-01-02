@@ -66,7 +66,7 @@ ROTULOS = {"renomear": "mudou o nome", "responder": "respondeu uma pergunta", "r
            "ligar": "vinculou um produto", "desligar": "desvinculou um produto", "salvar_produto": "salvou um produto",
            "excluir_produto": "excluiu um produto", "preco": "registrou um preço", "novo_ponto": "marcou um ponto no mapa",
            "apagar_ponto": "apagou um ponto do mapa", "remover": "removeu um item", "restaurar": "trouxe um item de volta",
-           "regerar": "atualizou os anexos", "ligar_pecas": "ligou itens à planta"}
+           "regerar": "atualizou os anexos", "ligar_pecas": "ligou itens à planta", "servico_na_peca": "criou um serviço numa peça"}
 
 
 def ponto(d, saida):
@@ -147,6 +147,22 @@ def agir(d):
                 con.execute("DELETE FROM servico_grupo WHERE id = ?", (grupo,))        # grupo vazio não fica
         elif acao == "ligar_pecas":
             pecas.ligar(con, versao, item_da_versao(con, d, versao), d["codigos"])
+        elif acao == "servico_na_peca":
+            # serviço sob medida para uma peça da planta (um armário, por exemplo), com valor opcional
+            peca = next((p for p in pecas.listar(con, versao) if p["codigo"] == d["codigo"]), None)
+            if not peca:
+                raise ValueError("não há essa peça na planta")
+            nome = f'{banco.texto(d["nome"], "nome do serviço")} ({d["codigo"]}, {peca["ambiente"]})'
+            if con.execute("SELECT 1 FROM item WHERE versao = ? AND categoria = 'servicos' AND nome = ?", (versao, nome)).fetchone():
+                raise ValueError("essa peça já tem um serviço com esse nome")
+            banco.gravar_lista(con, versao, {"itens": [{"categoria": "servicos", "nome": nome, "manual": True, "quantidade": 1,
+                                                       "origem": "serviço sob medida de uma peça", "unidade": "serviço"}]},
+                               da_planta=False)
+            item = con.execute("SELECT id FROM item WHERE versao = ? AND categoria = 'servicos' AND nome = ?",
+                               (versao, nome)).fetchone()[0]
+            if d.get("valor") is not None:
+                banco.estimar(con, item, d["valor"], d["valor"], "valor informado por você")
+            pecas.ligar(con, versao, item, [d["codigo"]])
         elif acao == "salvar_cotacao":
             banco.salvar_cotacao(con, versao, int(d["grupo"]), d["prestador"], d["valor"], d.get("contato"), d.get("data"),
                                  d.get("obs"), d.get("aceita"), None if d.get("cotacao") is None else int(d["cotacao"]))

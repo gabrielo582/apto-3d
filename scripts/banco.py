@@ -387,6 +387,11 @@ def lista(con, versao, nome="Projeto"):
             continue
         linha = {"categoria": g["categoria"], "nome": g["titulo"], "quantidade": 1, "unidade": "serviço",
                  "servicos": g["servicos"], "grupo_id": g["id"], "cotacoes": []}
+        # as peças dos serviços do grupo: o cartão do site público mostra o grupo nelas
+        pecas_do_grupo = sorted({c for it in itens(con, versao) if it["servico_grupo_id"] == g["id"]
+                                 and not it["removido"] and not it["fora_da_planta"] for c in it["pecas"]})
+        if pecas_do_grupo:
+            linha["pecas"] = pecas_do_grupo
         if g["min"] is not None:
             linha["estimativa"] = {"min": g["min"], "max": g["max"]}
         saida.append(linha)
