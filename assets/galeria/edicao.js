@@ -548,6 +548,9 @@
   }
 
   function telaOrcamento() {
+    if (!dados.carregada) return [vazio('O orçamento começa com a lista tirada da planta, que ainda não ficou pronta. Por enquanto você '
+      + 'pode cadastrar no catálogo os produtos que está considerando e, depois, ligá-los aos itens.',
+      botao('Ir para o catálogo de produtos', () => { visao = 'catalogo'; desenhar(); }, 'btn btn-sm btn-primary'))];
     const ativos = dados.itens.filter(i => !i.removido && !i.fora_da_planta);
     const numeros = [['Total parcial', faixa(dados.total_min, dados.total_max), `versão ${dados.versao}`],
       ['Subcategorias', String(ativos.length), `${ativos.filter(i => i.produtos.some(p => p.escolhido)).length} com produto escolhido`],
@@ -563,9 +566,6 @@
           try { await chamar('/api/acao', { acao: 'regerar' }); location.reload(); } catch (e) { avisar(e.message, true); }
         }, 'btn btn-sm btn-ghost')),
       el('div', { class: 'flex flex-col gap-2' },
-        dados.pecas.length ? null : el('div', { class: 'alert alert-info', role: 'note' },
-        'A planta ainda não foi gerada. Você já pode cadastrar categorias, subcategorias, serviços, produtos e preços. '
-        + 'O mapa e o vínculo com os móveis aparecem sozinhos quando ela ficar pronta.'),
         window.Mapa && dados.pecas.length ? secaoMapa() : null,
         dados.categorias.filter(c => !(window.Mapa && dados.pecas.length && NO_MAPA.includes(c.chave))).map(c => {
         const itens = dados.itens.filter(i => i.categoria === c.chave);

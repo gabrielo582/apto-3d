@@ -49,9 +49,9 @@ Prints de um apartamento de exemplo. Os preços e a loja são inventados.
 ## Não precisa esperar a planta
 
 O sistema sobe assim que o projeto existe, mesmo sem nenhum desenho. Enquanto a planta é gerada você já responde as
-preferências e cadastra categorias, subcategorias, serviços, produtos e preços. Quando ela fica pronta, o mapa, as
-fotos e o 3D aparecem na página, e aí é só ligar os seus itens aos móveis (botão **Ligar à planta**). Só o que
-depende do desenho espera por ele: marcar pontos no mapa, ligar itens a móveis e a visita 3D.
+preferências e cadastra no **catálogo** os produtos que está considerando, com lojas e preços. O orçamento só abre
+depois: quem faz o primeiro lançamento é a planta, e a página tira a lista dela sozinha. A partir daí você acrescenta
+o que quiser e liga os seus produtos aos itens.
 
 ## Imagens novas sem religar
 

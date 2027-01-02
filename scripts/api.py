@@ -24,6 +24,7 @@ def estado():
         pendentes = [{"codigo": p["codigo"], "nome": p["nome"], "ambiente": p["ambiente"], "obs": p["obs"]}
                      for p in pecas.pendentes(con, versao)]
         titulo = con.execute("SELECT valor FROM projeto WHERE chave = 'titulo'").fetchone()
+        carregada = banco.carregada(con, versao)
     linhas = orcamento.montar(lista)
     totais, sem = {}, 0
     for l in linhas:
@@ -38,7 +39,7 @@ def estado():
         it["total_min"], it["total_max"] = (l["total_min"], l["total_max"]) if l else (None, None)
         if it["servico_grupo_id"] and it["estimativa_min"] is not None:     # dentro do grupo, só informativo
             it["total_min"], it["total_max"] = (it["estimativa_min"] * it["quantidade"], it["estimativa_max"] * it["quantidade"])
-    return {"titulo": titulo[0] if titulo else None, "versao": versao, "pecas": da_planta, "perguntas": perguntas, "itens": itens, "grupos": grupos, "pendentes": pendentes, "produtos": produtos, "lojas": lojas,
+    return {"titulo": titulo[0] if titulo else None, "versao": versao, "carregada": carregada, "pecas": da_planta, "perguntas": perguntas, "itens": itens, "grupos": grupos, "pendentes": pendentes, "produtos": produtos, "lojas": lojas,
             "categorias": [{"chave": c, "nome": n, "basica": c in dict(banco.CATEGORIAS), "servico": tipos.get(c) == "servico"}
                            for c, n in categorias.items()],
             "totais": totais, "sem_preco": sem,
@@ -82,11 +83,19 @@ def ponto(d, saida):
                                  foto if foto.is_file() else None)
 
 
+# o que vale antes de a lista sair da planta: preferências, nome do projeto e o catálogo de produtos
+ANTES_DA_PLANTA = {"renomear", "responder", "restaurar_resposta", "nova_pergunta", "editar_pergunta", "exportar_pergunta",
+                   "remover_pergunta", "salvar_produto", "excluir_produto", "preco"}
+
+
 def agir(d):
     """uma ação da página. ValueError, KeyError ou TypeError quer dizer pedido inválido: nada é gravado"""
     pasta, versao = ORCAMENTO
     acao = d["acao"]
     with quiz.abrir(pasta) as con:
+        vincula = acao == "salvar_produto" and d.get("item") is not None
+        if (acao not in ANTES_DA_PLANTA or vincula) and not banco.carregada(con, versao):
+            raise ValueError("a lista ainda não saiu da planta; por enquanto, só o catálogo de produtos aceita lançamentos")
         if acao == "renomear":
             con.execute("INSERT OR REPLACE INTO projeto VALUES ('titulo', ?)", (banco.texto(d["titulo"], "nome do projeto", limite=80),))
         elif acao == "responder":

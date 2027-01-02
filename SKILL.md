@@ -150,8 +150,9 @@ demora, sugira `rascunho`; se quiser imagem maior, `alta`, avisando que demora b
 puladas: para mudar a qualidade delas, acrescente `--refazer`.
 
 **Ligue o servidor assim que o projeto existir** (`iniciar.py <projeto> --fundo`), antes de gerar qualquer desenho: a
-pessoa já pode responder preferências e cadastrar itens e produtos enquanto você desenha. Depois do levantamento,
-ofereça ligar aos móveis os itens que ela criou à mão, sem criar duplicados.
+pessoa já pode responder preferências e cadastrar produtos no catálogo enquanto você desenha. Antes de a planta existir,
+**não crie itens nem categorias no orçamento**: o primeiro lançamento é o levantamento da planta (com o servidor
+ligado, ele roda sozinho). Depois, ofereça ligar aos itens os produtos do catálogo.
 
 Com o servidor ligado, fotos, plantas e modelo gerados de novo aparecem na página sozinhos, em alguns segundos:
 não religue o servidor por isso.

@@ -14,6 +14,7 @@ import ambiente
 import historico
 import banco
 import galeria as paginas
+import levantamento
 from ferramentas import MCP, achar, pasta_temporaria
 from publicar import programa_do
 
@@ -131,6 +132,7 @@ class Pedido(BaseHTTPRequestHandler):
     galeria = None          # pasta com galeria.html e projeto.zip
     inicial = None          # id do modelo que abre sozinho
     modelo = None           # (arquivo .sc/.glb, data) do modelo inicial, para ver se foi gerado de novo
+    sem_lista = None        # projeto.json que já passou pelo levantamento
     falhou = 0              # data das fotos que não deu para pôr na página: não tenta de novo a cada pedido
 
     def log_message(self, *a):
@@ -221,6 +223,7 @@ class Pedido(BaseHTTPRequestHandler):
                     classe.inicial = registrar(arq.read_bytes(), banco.localizar(arq.parent)[0].name,
                                                comodos_de(projeto.read_bytes()) if projeto.is_file() else [])
                     print("modelo 3D carregado", flush=True)
+            carregou = self.carregar_da_planta()
             pagina = self.galeria / "galeria.html" if self.galeria else None
             if not (pagina and pagina.is_file() and api.ORCAMENTO and b'data-3d="nao"' in pagina.read_bytes()):
                 return                                              # página feita à mão: não é reescrita
@@ -228,7 +231,7 @@ class Pedido(BaseHTTPRequestHandler):
             fontes = [*saida.glob("planta_*.png"), *(saida / "fotos").glob("*.png"), *saida.glob("projeto.json")]
             nova = max((f.stat().st_mtime for f in fontes), default=0)
             # espera alguns segundos: a foto pode ainda estar sendo gravada
-            if nova > pagina.stat().st_mtime and nova != classe.falhou and agora - nova > ESPERA:
+            if carregou or (nova > pagina.stat().st_mtime and nova != classe.falhou and agora - nova > ESPERA):
                 try:
                     self.refazer()
                     print("página atualizada com as imagens novas", flush=True)
@@ -239,6 +242,26 @@ class Pedido(BaseHTTPRequestHandler):
             print("não consegui atualizar:", e, flush=True)
         finally:
             REGERAR.release()
+
+    def carregar_da_planta(self):
+        """planta pronta e orçamento ainda sem ela: é a planta que faz o primeiro lançamento"""
+        if not (self.galeria and api.ORCAMENTO):
+            return False
+        pasta, versao = api.ORCAMENTO
+        projeto = self.galeria.parent / "projeto.json"
+        if not projeto.is_file() or time.time() - projeto.stat().st_mtime <= ESPERA:
+            return False
+        marca = (str(projeto), projeto.stat().st_mtime)
+        if marca == type(self).sem_lista:                  # já tentou com este arquivo
+            return False
+        with banco.abrir(pasta) as con:
+            if banco.carregada(con, versao):
+                return False
+        type(self).sem_lista = marca
+        historico.tentar(pasta, "antes: lista tirada da planta")
+        levantamento.main([str(projeto), str(self.galeria.parent)])
+        historico.tentar(pasta, "lista tirada da planta")
+        return True
 
     def versao_da_pagina(self):
         pagina = self.galeria / "galeria.html" if self.galeria else None

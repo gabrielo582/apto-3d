@@ -393,6 +393,11 @@ def lista(con, versao, nome="Projeto"):
     return {"projeto": r[0] if r else nome, "categorias": categorias(con), "itens": saida}
 
 
+def carregada(con, versao):
+    """a lista da planta já foi gravada nesta versão? Antes disso só o catálogo de produtos aceita lançamentos"""
+    return con.execute("SELECT 1 FROM item WHERE versao = ? AND manual = 0", (versao,)).fetchone() is not None
+
+
 def gravar_lista(con, versao, nova, da_planta=True):
     """acrescenta ou atualiza os itens sem perder preços, escolhas, remoções nem quantidades editadas.
     da_planta: a lista veio do levantamento; o que não está mais nela é marcado, ou apagado se não tinha nada seu."""
