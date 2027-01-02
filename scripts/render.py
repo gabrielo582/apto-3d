@@ -7,7 +7,7 @@ As fotos saem em paralelo: começa com um processo e, a cada --intervalo (60 s),
 memória, processador e placa de vídeo, até --max (4). --max 1 faz uma de cada vez.
 Se for interrompido, rode de novo: continua de onde parou, inclusive um --refazer pela metade.
 --rapido: sem texturas e sem placa de vídeo (snapshot simples), bom para conferir posições."""
-import json, math, os, platform, subprocess, sys, time
+import itertools, json, math, os, platform, subprocess, sys, time
 from pathlib import Path
 from ferramentas import MCP, comando
 import fila
@@ -62,7 +62,73 @@ def quadro(corpo, passo, veio, n):
     return {"origin": origem, "u": eixo(u), "v": eixo(v)}
 
 
-def aplicar_materiais(sc, dados, largura, altura, amostras):
+# o SolidCraft guarda no máximo 128 texturas por modelo: havendo mais peças, ficam as que mais aparecem na foto
+LIMITE_TEXTURAS = 128
+
+
+def caixa(c):
+    """(mínimo, máximo) da peça, em metros"""
+    if c["forma"] == "circ":
+        x, y, r = c["geo"]
+        return (x - r, y - r, c["z0"]), (x + r, y + r, c["z1"])
+    xs, ys = [p[0] for p in c["geo"]], [p[1] for p in c["geo"]]
+    return (min(xs), min(ys), c["z0"]), (max(xs), max(ys), c["z1"])
+
+
+def tapado(olho, ponto, blocos):
+    """o segmento do olho até o ponto atravessa algum bloco?"""
+    d = [ponto[i] - olho[i] for i in range(3)]
+    for mn, mx in blocos:
+        entra, sai = 0.0, 0.97
+        for i in range(3):
+            if abs(d[i]) < 1e-9:
+                if not mn[i] <= olho[i] <= mx[i]:
+                    break
+                continue
+            a, b = (mn[i] - olho[i]) / d[i], (mx[i] - olho[i]) / d[i]
+            entra, sai = max(entra, min(a, b)), min(sai, max(a, b))
+            if entra >= sai:
+                break
+        else:
+            return True
+    return False
+
+
+def pecas_com_textura(corpos, f=None, limite=LIMITE_TEXTURAS):
+    """nomes das peças que recebem textura. Sem foto: as maiores. Com foto: as que mais ocupam a imagem,
+    contando o tamanho, a distância, o campo de visão e o que está atrás de parede ou móvel."""
+    servem = [c for c in corpos if c["cor"] in MATERIAIS]
+    if len(servem) <= limite:
+        return {c["nome"] for c in servem}
+    caixas = {c["nome"]: caixa(c) for c in servem}
+
+    def area(nome):
+        lados = sorted(b - a for a, b in zip(*caixas[nome]))
+        return lados[1] * lados[2]
+    if not f:
+        return set(sorted(caixas, key=area, reverse=True)[:limite])
+    olho = f["olho"]
+    frente = [a - o for a, o in zip(f["alvo"], olho)]
+    norma = math.sqrt(sum(v * v for v in frente)) or 1
+    cosseno = math.cos(min(f["fov"] * .75, 3.0))
+    grandes = [n for n in caixas if area(n) > .8]            # só parede e móvel grande escondem
+
+    def nota(nome):
+        mn, mx = caixas[nome]
+        blocos = [caixas[n] for n in grandes if n != nome]
+        vistos, perto = 0, None
+        for ponto in itertools.product(*[(a + (b - a) * .1, (a + b) / 2, b - (b - a) * .1) for a, b in zip(mn, mx)]):
+            v = [p - o for p, o in zip(ponto, olho)]
+            d = math.sqrt(sum(x * x for x in v)) or 1e-6
+            if sum(x * y for x, y in zip(v, frente)) / (d * norma) >= cosseno and not tapado(olho, ponto, blocos):
+                vistos += 1
+                perto = d if perto is None else min(perto, d)
+        tamanho = area(nome)
+        return (1, tamanho * vistos / 27 / max(perto, .5) ** 2) if vistos else (0, tamanho)
+    return set(sorted(caixas, key=nota, reverse=True)[:limite])
+
+
+def aplicar_materiais(sc, dados, largura, altura, amostras, f=None):
     ceu = {"kind": "sky", "rotation_rad": 0, "intensity": 1.0,
            "gradient": {"zenith": [1, 1, 1], "horizon": [1, .96, .91], "ground": [.55, .5, .45]}}
     sc.um("render.settings.set", name="fotos", set={
@@ -78,9 +144,11 @@ def aplicar_materiais(sc, dados, largura, altura, amostras):
         alvos += r["items"]
         pos = r.get("next_offset")
     n, falhas, vidros = 0, [], 0
+    escolhidas = pecas_com_textura(dados["corpos"], f)
+    lisas = sum(c["cor"] in MATERIAIS for c in dados["corpos"]) - len(escolhidas)
     for a in alvos:
         c = info.get(a["name"])
-        if not c or c["cor"] not in MATERIAIS:
+        if not c or a["name"] not in escolhidas:
             continue
         arq, passo, veio = MATERIAIS[c["cor"]]
         try:
@@ -97,7 +165,8 @@ def aplicar_materiais(sc, dados, largura, altura, amostras):
                   body_name=a["name"],
                   optics={"ior": 1.5, "boundary": "thin_sheet", "thickness_mm": 6, "shadow_transmission": True})
             vidros += 1
-    print(f"texturas em {n} peças, {vidros} vidros, {len(falhas)} falhas", falhas[:2], flush=True)
+    print(f"texturas em {n} peças" + (f" ({lisas} com cor lisa, as que menos aparecem)" if lisas else "")
+          + f", {vidros} vidros, {len(falhas)} falhas", falhas[:2], flush=True)
 
 
 def camera(f):
@@ -150,11 +219,13 @@ class Fotografo:
 
     def fazer(self, item, ativos):
         modelo, nome = item
-        if self.modelo != modelo:
+        # havendo mais peças que texturas, a escolha muda a cada foto: reabre o modelo
+        muitas = sum(c["cor"] in MATERIAIS for c in self.dados[modelo]["corpos"]) > LIMITE_TEXTURAS
+        if self.modelo != modelo or muitas:
             self.fechar()
             self.sc = SolidCraft(self.pasta)
             self.sc.um("open", path=str(self.pasta / f"{modelo}.sc"))
-            aplicar_materiais(self.sc, self.dados[modelo], *self.tamanho)
+            aplicar_materiais(self.sc, self.dados[modelo], *self.tamanho, f=self.fotos[nome])
             self.modelo = modelo
         tempo = render_uma(self.sc, self.fotos[nome], self.pasta, self.limite, ativos)
         print("ok", nome, f"{tempo:.0f}s", flush=True)

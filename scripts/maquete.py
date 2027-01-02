@@ -760,6 +760,32 @@ def bloco(nome, x, y, larg, prof, alt, frente="S", cor=MADEIRA, z0=0, rotulo=Non
 
 
 # ------------------------------------------------------------------ saída
+def _encoberto(olho, alvo, folga=.1):
+    """quantas peças altas (do chão até perto do teto) estão coladas na câmera ou entre ela e o alvo"""
+    n = 0
+    for c in P["corpos"]:
+        if c["op"] < 1 or c["z1"] - c["z0"] < 1.8:
+            continue
+        g = c["geo"]
+        xs, ys = (([g[0] - g[2], g[0] + g[2]], [g[1] - g[2], g[1] + g[2]]) if c["forma"] == "circ"
+                  else ([q[0] for q in g], [q[1] for q in g]))
+        entra, sai = 0.0, 1.0
+        for a, b, mn, mx in ((olho[0], alvo[0], min(xs), max(xs)), (olho[1], alvo[1], min(ys), max(ys)),
+                             (olho[2], alvo[2], c["z0"], c["z1"])):
+            mn, mx, d = mn - folga, mx + folga, b - a
+            if abs(d) < 1e-9:
+                if not mn <= a <= mx:
+                    break
+                continue
+            u, v = sorted(((mn - a) / d, (mx - a) / d))
+            entra, sai = max(entra, u), min(sai, v)
+            if entra >= sai:
+                break
+        else:
+            n += 1
+    return n
+
+
 def _fotos_padrao():
     xs = [v for r in P["paredes"] for v in (r[0], r[2])]
     ys = [v for r in P["paredes"] for v in (r[1], r[3])]
@@ -774,13 +800,16 @@ def _fotos_padrao():
     for c in P["comodos"]:
         x0, y0, x1, y1 = c["r"]
         cantos = [(x0 + .2, y0 + .2), (x1 - .2, y1 - .2), (x1 - .2, y0 + .2), (x0 + .2, y1 - .2)]
-        ex, ey = min(cantos, key=lambda p: sum(r[0] < p[0] < r[2] and r[1] < p[1] < r[3] for r in altos))
+        # o melhor canto: sem parede (ou armário alto) na frente da câmera e, depois, fora de cima dos móveis
+        alvo = ((x0 + x1) / 2, (y0 + y1) / 2, .75)
+        ex, ey = min(cantos, key=lambda p: (_encoberto((*p, 1.95), alvo),
+                                            sum(r[0] < p[0] < r[2] and r[1] < p[1] < r[3] for r in altos)))
         nome = "dentro_" + "".join(ch if ch.isascii() and ch.isalnum() else "_" for ch in c["nome"].lower())
         base, k = nome, 2
         while nome in usados:                  # dois "Quarto": dentro_quarto e dentro_quarto_2
             nome, k = f"{base}_{k}", k + 1
         usados.add(nome)
-        foto(nome, (ex, ey, 1.95), ((x0 + x1) / 2, (y0 + y1) / 2, .75), 1.35)
+        foto(nome, (ex, ey, 1.95), alvo, 1.35)
 
 
 def gerar(saida):
