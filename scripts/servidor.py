@@ -206,17 +206,26 @@ class Pedido(BaseHTTPRequestHandler):
                 nova = arq.stat().st_mtime if arq.is_file() else data
                 if nova != data and agora - nova > ESPERA:
                     classe.modelo = (arq, nova)
-                    _, nome, comodos = MODELOS[classe.inicial]
+                    _, nome, comodos = MODELOS.get(classe.inicial) or (None, arq.name, [])
                     projeto = arq.parent / "projeto.json"
                     if projeto.is_file():
                         comodos = comodos_de(projeto.read_bytes())
                     classe.inicial = registrar(arq.read_bytes(), nome, comodos)
                     print("modelo 3D atualizado", flush=True)
+            elif self.galeria and (self.galeria.parent / "projeto.sc").is_file():     # o primeiro modelo
+                arq = self.galeria.parent / "projeto.sc"
+                data = arq.stat().st_mtime
+                if agora - data > ESPERA:
+                    classe.modelo = (arq, data)                   # marcado antes: se falhar, não repete a cada pedido
+                    projeto = arq.parent / "projeto.json"
+                    classe.inicial = registrar(arq.read_bytes(), banco.localizar(arq.parent)[0].name,
+                                               comodos_de(projeto.read_bytes()) if projeto.is_file() else [])
+                    print("modelo 3D carregado", flush=True)
             pagina = self.galeria / "galeria.html" if self.galeria else None
             if not (pagina and pagina.is_file() and api.ORCAMENTO and b'data-3d="nao"' in pagina.read_bytes()):
                 return                                              # página feita à mão: não é reescrita
             saida = self.galeria.parent
-            fontes = [*saida.glob("planta_*.png"), *(saida / "fotos").glob("*.png")]
+            fontes = [*saida.glob("planta_*.png"), *(saida / "fotos").glob("*.png"), *saida.glob("projeto.json")]
             nova = max((f.stat().st_mtime for f in fontes), default=0)
             # espera alguns segundos: a foto pode ainda estar sendo gravada
             if nova > pagina.stat().st_mtime and nova != classe.falhou and agora - nova > ESPERA:
@@ -443,6 +452,18 @@ def opcao(args, nome):
     return valor
 
 
+def pasta_de_saida(alvo):
+    """a pasta de saída do projeto em alvo, mesmo ainda sem nenhum desenho; None se alvo não é de um projeto"""
+    pasta, versao = banco.localizar(alvo)
+    if not (pasta / banco.NOME).is_file():
+        return None
+    if (alvo / "projeto.json").is_file() or (alvo / "fotos").is_dir():     # já é uma pasta de saída
+        return alvo
+    saida = pasta / versao / "saida"
+    saida.mkdir(parents=True, exist_ok=True)
+    return saida
+
+
 def main():
     signal.signal(signal.SIGTERM, lambda *a: sys.exit(0))      # apaga os temporários também quando é encerrado
     limpar_sobras(TEMP.parent)
@@ -455,6 +476,12 @@ def main():
     if args:
         alvo = Path(args[0]).resolve()
         if alvo.is_dir():
+            # o servidor não depende de haver planta: sem página ainda, monta uma vazia e os cadastros já funcionam
+            saida = None if publico or galeria else pasta_de_saida(alvo)
+            if saida:
+                if not (saida / "publicar" / "galeria.html").is_file():
+                    paginas.main(saida, historico.descricao_de(saida), vazia=True)
+                alvo = saida
             if not galeria and (alvo / "publicar" / "galeria.html").is_file():
                 galeria = alvo / "publicar"
             if not modelo and (alvo / "projeto.sc").is_file():

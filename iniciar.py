@@ -98,12 +98,12 @@ def principal():
         return desligar()
     galeria, modelo, saida = achar(resto[0] if resto else None)
     import banco
-    if not (galeria or modelo or saida):                          # projeto novo, ainda sem desenhos
-        alvo = Path(resto[0] if resto else Path.cwd()).expanduser().resolve()
-        pasta = versao_atual(alvo) if alvo.is_dir() else alvo
-        if banco.VERSAO.fullmatch(pasta.name) and (pasta.parent / banco.NOME).is_file():
-            saida = pasta / "saida"
-            saida.mkdir(exist_ok=True)
+    if not galeria:                   # projeto ainda sem desenhos: a página sobe assim mesmo, para os cadastros
+        alvo = saida or Path(resto[0] if resto else Path.cwd()).expanduser().resolve()
+        pasta, versao = banco.localizar(versao_atual(alvo) if alvo.is_dir() else alvo)
+        if (pasta / banco.NOME).is_file():
+            saida = saida or pasta / versao / "saida"
+            saida.mkdir(parents=True, exist_ok=True)
             galeria = montar_galeria(saida, vazia=True)
     desenhos = saida and (list(saida.glob("planta_*.png")) or list((saida / "fotos").glob("*.png")))
     if galeria and desenhos and "<!--vazia-->" in (galeria / "galeria.html").read_text(encoding="utf-8"):

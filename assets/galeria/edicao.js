@@ -132,7 +132,7 @@
         if (!document.hidden) {
           const v = await chamar('/api/versao'), nova = v.pagina + ':' + v.modelo;
           if (nova !== atual) {
-            if (location.hash === '#3d') {
+            if (location.hash === '#3d' && !atual.endsWith(':')) {      // sem modelo antes, não há visita a interromper
               if (!aviso3d) {
                 aviso3d = el('div', { class: 'alert alert-info', role: 'status' }, 'Há imagens ou modelo novos.',
                   botao('Atualizar', () => location.reload()));
@@ -562,7 +562,11 @@
         botao('Atualizar anexos', async () => {
           try { await chamar('/api/acao', { acao: 'regerar' }); location.reload(); } catch (e) { avisar(e.message, true); }
         }, 'btn btn-sm btn-ghost')),
-      el('div', { class: 'flex flex-col gap-2' }, window.Mapa && dados.pecas.length ? secaoMapa() : null,
+      el('div', { class: 'flex flex-col gap-2' },
+        dados.pecas.length ? null : el('div', { class: 'alert alert-info', role: 'note' },
+        'A planta ainda não foi gerada. Você já pode cadastrar categorias, subcategorias, serviços, produtos e preços. '
+        + 'O mapa e o vínculo com os móveis aparecem sozinhos quando ela ficar pronta.'),
+        window.Mapa && dados.pecas.length ? secaoMapa() : null,
         dados.categorias.filter(c => !(window.Mapa && dados.pecas.length && NO_MAPA.includes(c.chave))).map(c => {
         const itens = dados.itens.filter(i => i.categoria === c.chave);
         const grupos = dados.grupos.filter(g => g.categoria === c.chave);

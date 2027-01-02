@@ -509,5 +509,5 @@ fetch('./inicial').then(r => r.json()).then(i => {
   for (const e of document.querySelectorAll('.envio')) e.hidden = !envio;
   for (const e of document.querySelectorAll('.fotos')) e.hidden = !i.galeria;
   if (i.id) return carregar('./modelo/' + i.id + '.glb', i.nome, i.comodos, true);
-  aviso('');
+  aviso(i.galeria ? 'A planta 3D deste projeto ainda não foi gerada. Quando ficar pronta, aparece aqui sozinha.' : '');
 }).catch(e => falha('Não consegui abrir: ' + e.message));

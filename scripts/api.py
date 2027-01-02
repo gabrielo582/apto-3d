@@ -74,6 +74,8 @@ def ponto(d, saida):
     with quiz.abrir(pasta) as con:
         if d["acao"] == "apagar_ponto":
             return pecas.apagar_ponto(con, versao, d["codigo"])
+        if not (saida / "projeto.json").is_file():
+            raise ValueError("a planta ainda não foi gerada; marque o ponto depois que ela aparecer")
         dados = json.loads((saida / "projeto.json").read_text(encoding="utf-8"))
         foto = saida / "fotos" / "geral_topo.png"
         return pecas.criar_ponto(con, versao, dados, d["x"], d["y"], d["nome"], d["categoria"], d.get("obs", ""),

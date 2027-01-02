@@ -149,6 +149,10 @@ placa de vídeo e demora minutos: ela simula o caminho da luz, ao contrário da 
 demora, sugira `rascunho`; se quiser imagem maior, `alta`, avisando que demora bem mais. Fotos que já existem são
 puladas: para mudar a qualidade delas, acrescente `--refazer`.
 
+**Ligue o servidor assim que o projeto existir** (`iniciar.py <projeto> --fundo`), antes de gerar qualquer desenho: a
+pessoa já pode responder preferências e cadastrar itens e produtos enquanto você desenha. Depois do levantamento,
+ofereça ligar aos móveis os itens que ela criou à mão, sem criar duplicados.
+
 Com o servidor ligado, fotos, plantas e modelo gerados de novo aparecem na página sozinhos, em alguns segundos:
 não religue o servidor por isso.
 

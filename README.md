@@ -46,6 +46,13 @@ Prints de um apartamento de exemplo. Os preços e a loja são inventados.
 
 ![Aba Preferências](docs/telas/preferencias.png)
 
+## Não precisa esperar a planta
+
+O sistema sobe assim que o projeto existe, mesmo sem nenhum desenho. Enquanto a planta é gerada você já responde as
+preferências e cadastra categorias, subcategorias, serviços, produtos e preços. Quando ela fica pronta, o mapa, as
+fotos e o 3D aparecem na página, e aí é só ligar os seus itens aos móveis (botão **Ligar à planta**). Só o que
+depende do desenho espera por ele: marcar pontos no mapa, ligar itens a móveis e a visita 3D.
+
 ## Imagens novas sem religar
 
 Com o servidor ligado, pode gerar fotos, plantas ou o modelo 3D de novo: a página no seu computador se atualiza
@@ -61,11 +68,13 @@ minutos. Para ajustar ao seu computador, peça à IA ou rode, na pasta `saida` d
 python ~/.claude/skills/planta-apartamento/scripts/render.py caminho/da/saida --qualidade rascunho --refazer
 ```
 
-| Qualidade | Tamanho | Amostras |
-|---|---|---|
-| `rascunho` | 960 × 720 | 48 |
-| `normal` (padrão) | 1200 × 900 | 96 |
-| `alta` | 1920 × 1440 | 128 |
+| Qualidade | Tamanho | Amostras | Um cômodo do exemplo* |
+|---|---|---|---|
+| `rascunho` | 960 × 720 | 48 | 43 s |
+| `normal` (padrão) | 1200 × 900 | 96 | 2 min |
+| `alta` | 1920 × 1440 | 128 | 7 min |
+
+\* Uma medição num computador com placa de vídeo; o seu tempo será outro.
 
 ## Extensões: quando a sua planta pede algo a mais
 
